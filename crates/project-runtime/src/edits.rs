@@ -44,6 +44,44 @@ impl Project<'_> {
     }
 }
 
+impl Project<'_> {
+    pub async fn follow_milestones(
+        &self,
+        operations: &Operations,
+        followers: Vec<(Lookup, Option<String>)>,
+    ) -> Result<(), WriteError> {
+        let mut failed = None;
+        for (issue, milestone) in followers {
+            if let Err(error) =
+                self.follow(operations, issue, milestone.as_deref()).await
+            {
+                failed.get_or_insert(error);
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    async fn follow(
+        &self,
+        operations: &Operations,
+        issue: Lookup,
+        milestone: Option<&str>,
+    ) -> Result<NativeIssue, WriteError> {
+        let tracker = self.writer()?;
+        let observed = tracker
+            .native(issue.clone())
+            .await
+            .map_err(WriteError::Read)?;
+        let Some(write) = tracker.following(&observed, milestone) else {
+            return Ok(observed);
+        };
+        let intent =
+            Intent::edit(&issue, observed.revision(), Vec::from([write]));
+        let attempt = operations.begin(operations.handle()?, intent, true)?;
+        deliver(tracker, attempt, issue, observed).await
+    }
+}
+
 fn planned(
     tracker: &dyn IssueTracker,
     observed: &NativeIssue,

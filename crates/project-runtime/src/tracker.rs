@@ -12,7 +12,7 @@ use home::issue::storage::ReadHome;
 use home::issue::{
     IssueListing, IssueReading, IssueState, Lookup, ReadFailure, ReadMode,
 };
-use home::milestone::{Latest, Milestone, Record};
+use home::milestone::{Latest, Milestone, Record, membership};
 use home::operations::Handle;
 use home::project::Project;
 use home::tracker::{self, Tracker};
@@ -348,11 +348,15 @@ impl Configured {
         noted(&project, &operations, &issue, &change.mutations)
             .await
             .map_err(|error| error.to_string())?;
+        let followed = project
+            .follow_milestones(&operations, followers(home, change, &id)?)
+            .await;
         let cache = IssueCache::new(data, home.flow()?);
         project
             .issue(&cache, issue, ReadMode::Refresh)
             .await
             .map_err(|error| error.to_string())?;
+        followed.map_err(|error| error.to_string())?;
         Ok(id)
     }
 
@@ -425,6 +429,34 @@ impl Configured {
         }
         listing
     }
+}
+
+fn followers(
+    home: &Snapshot,
+    change: &Change,
+    opened: &IssueId,
+) -> Result<Vec<(Lookup, Option<String>)>, String> {
+    let after = home.with(change.observation.clone());
+    let planned = change.observation.id();
+    Ok(
+        membership::followers(home.flow()?, &after.graph().issues, change)
+            .into_iter()
+            .map(|follower| {
+                let id = if follower.issue.id == *planned {
+                    opened
+                } else {
+                    &follower.issue.id
+                };
+                (
+                    Lookup {
+                        project: follower.issue.project,
+                        id: id.clone(),
+                    },
+                    follower.title.map(String::from),
+                )
+            })
+            .collect(),
+    )
 }
 
 async fn noted(

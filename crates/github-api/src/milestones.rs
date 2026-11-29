@@ -18,11 +18,6 @@ pub struct Milestones {
     pub(crate) github: Arc<Github>,
 }
 
-#[derive(serde::Deserialize)]
-struct Child {
-    url: String,
-}
-
 impl Client {
     async fn pages<T: DeserializeOwned>(
         &self,
@@ -84,33 +79,7 @@ impl Tracker {
                 .ok_or(SendFailure::Invalid)?,
             ),
         };
-        for child in self.children_here(number).await? {
-            self.assign(child, wanted).await?;
-        }
         self.assign(number, wanted).await
-    }
-
-    async fn children_here(
-        &self,
-        number: u64,
-    ) -> Result<Vec<u64>, SendFailure> {
-        let client = &self.client;
-        let route = client.repository.sub_issues_route(&At::Here(number));
-        let children: Vec<Child> = client
-            .pages(&route, &[])
-            .await
-            .map_err(SendFailure::Rejected)?;
-        let mut here = Vec::new();
-        for child in children {
-            if let At::Here(found) = client
-                .repository
-                .native(&client.endpoint, &child.url)
-                .map_err(SendFailure::Rejected)?
-            {
-                here.push(found);
-            }
-        }
-        Ok(here)
     }
 
     async fn assign(
