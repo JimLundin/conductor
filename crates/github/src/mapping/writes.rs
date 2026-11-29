@@ -10,14 +10,11 @@ use alloc::{
 use home::flow::command::{Change, Mutation};
 use home::flow::{Flow, Role};
 use home::issue::{
-    ChecklistChange, Datum, IssueCreate, IssueWrite, KIND, NativeIssue, Part,
-    STAGE, STATUS,
+    ChecklistChange, Datum, IssueCreate, IssueWrite, NativeIssue, Part, STAGE,
     body::{self, Body},
 };
 
 const FOOTER: &str = "project-data";
-
-const PRIORITY: &str = "priority";
 
 struct Planned<'a> {
     flow: &'a Flow,
@@ -108,12 +105,9 @@ fn opened(
         issue_type: None,
         milestone: Wanted::Kept,
     };
-    planned.label(KIND, &issue.kind)?;
-    if issue.status != config.defaults.open && !config.board {
-        planned.label(STATUS, &issue.status)?;
-    }
+    planned.kind(&issue.kind)?;
     if let Some(stage) = &issue.stage {
-        planned.label(STAGE, stage)?;
+        planned.on_board(STAGE, stage)?;
     }
     for mutation in &change.mutations {
         match mutation {
@@ -122,11 +116,10 @@ fn opened(
             other => planned.apply(other)?,
         }
     }
-    if config.board
-        && let Some(Datum::Text(priority)) = issue.fields.get(PRIORITY)
+    if let Some(Datum::Text(priority)) = issue.fields.get(board::PRIORITY_FIELD)
         && !planned.board.contains_key(board::PRIORITY)
     {
-        planned.label(PRIORITY, priority)?;
+        planned.on_board(board::PRIORITY_FIELD, priority)?;
     }
     planned.footer()?.insert(
         String::from("operation"),
@@ -183,7 +176,7 @@ impl Planned<'_> {
             Mutation::Move {
                 part: Part::Stage,
                 to,
-            } => self.label(STAGE, to),
+            } => self.on_board(STAGE, to),
             Mutation::Move {
                 part: Part::Status,
                 to,
@@ -223,13 +216,8 @@ impl Planned<'_> {
             .status(self.config.project, to)
             .map(|status| status.role)
             .ok_or_else(|| format!("no status is called {to:?}"))?;
-        if self.config.board {
-            self.unlabel(STATUS);
-            self.board
-                .insert(String::from(crate::board::STATUS), String::from(to));
-        } else {
-            self.label(STATUS, to)?;
-        }
+        self.board
+            .insert(String::from(board::STATUS), String::from(to));
         self.open = !matches!(role, Role::Terminal | Role::Dropped);
         self.reason = if role == Role::Dropped {
             "not_planned"
@@ -239,60 +227,24 @@ impl Planned<'_> {
         Ok(())
     }
 
-    fn unlabel(&mut self, field: &str) {
-        let managed: Vec<String> = self
-            .config
-            .fields
-            .iter()
-            .filter(|mapping| mapping.name == field)
-            .filter_map(|mapping| match &mapping.source {
-                FieldSource::ManagedLabels { values } => Some(values),
-                _ => None,
-            })
-            .flat_map(|values| {
-                values.values().map(|label| label.to_lowercase())
-            })
-            .collect();
-        self.labels
-            .retain(|label| !managed.contains(&label.to_lowercase()));
+    fn kind(&mut self, value: &str) -> Result<(), String> {
+        if !self.flow.kinds.iter().any(|kind| kind.name == value) {
+            return Err(format!("no kind is called {value:?}"));
+        }
+        self.issue_type = Some(String::from(value));
+        Ok(())
     }
 
-    fn label(&mut self, field: &str, value: &str) -> Result<(), String> {
-        let values = self
-            .config
-            .fields
+    fn on_board(&mut self, field: &str, value: &str) -> Result<(), String> {
+        let name = board::field_of(field)
+            .ok_or_else(|| format!("{field} has no board field"))?;
+        if !board::values(self.flow, name)
             .iter()
-            .find(|mapping| mapping.name == field)
-            .and_then(|mapping| match &mapping.source {
-                FieldSource::ManagedLabels { values } => Some(values),
-                _ => None,
-            })
-            .ok_or_else(|| format!("{field} has no GitHub label mapping"))?;
-        let wanted = values
-            .get(value)
-            .ok_or_else(|| format!("no GitHub label maps {field} {value:?}"))?;
-        if self.config.board && field == KIND {
-            self.unlabel(field);
-            self.issue_type = Some(String::from(value));
-            return Ok(());
-        }
-        if self.config.board
-            && let Some(name) = board::field_of(field)
+            .any(|held| held == value)
         {
-            self.unlabel(field);
-            self.board.insert(String::from(name), String::from(value));
-            return Ok(());
+            return Err(format!("the board's {name} has no option {value:?}"));
         }
-        let others: Vec<String> = values
-            .values()
-            .filter(|label| *label != wanted)
-            .map(|label| label.to_lowercase())
-            .collect();
-        self.labels
-            .retain(|label| !others.contains(&label.to_lowercase()));
-        if !self.has(wanted) {
-            self.labels.push(wanted.clone());
-        }
+        self.board.insert(String::from(name), String::from(value));
         Ok(())
     }
 
@@ -311,8 +263,8 @@ impl Planned<'_> {
             .find(|mapping| mapping.name == field)
         {
             return match (&mapping.source, value) {
-                (FieldSource::ManagedLabels { .. }, Datum::Text(text)) => {
-                    self.label(field, text)
+                (FieldSource::Board, Datum::Text(text)) => {
+                    self.on_board(field, text)
                 }
                 (FieldSource::OrdinaryLabels, Datum::Texts(wanted)) => {
                     self.ordinary(wanted);
@@ -337,13 +289,10 @@ impl Planned<'_> {
     }
 
     fn ordinary(&mut self, wanted: &[String]) {
-        let namespace = self.config.namespace.to_lowercase();
         let lowered: Vec<String> =
             wanted.iter().map(|label| label.to_lowercase()).collect();
-        self.labels.retain(|label| {
-            let lowercase = label.to_lowercase();
-            lowercase.starts_with(&namespace) || lowered.contains(&lowercase)
-        });
+        self.labels
+            .retain(|label| lowered.contains(&label.to_lowercase()));
         for label in wanted {
             if !self.has(label) {
                 self.labels.push(label.clone());

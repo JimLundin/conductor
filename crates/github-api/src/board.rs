@@ -4,7 +4,8 @@ use std::path::Path;
 
 use github::access::{AccessError, Repository};
 use github::board::{
-    FieldPlan, FieldWrite, SetUp, StatusField, StatusOption, View, Workflow,
+    FieldPlan, FieldWrite, PRIORITY, STAGE, STATUS, SetUp, StatusField,
+    StatusOption, View, Wanted, Workflow,
 };
 use home::backend::Selection;
 use home::layout::HOME_FILE;
@@ -123,6 +124,16 @@ pub struct Made {
 }
 
 #[derive(Deserialize)]
+struct Added {
+    item: Item,
+}
+
+#[derive(Deserialize)]
+struct Item {
+    id: String,
+}
+
+#[derive(Deserialize)]
 struct Listed {
     node_id: String,
     pull_request: Option<IgnoredAny>,
@@ -159,9 +170,9 @@ impl Client {
             self.graphql(VIEW, BTreeMap::from([("board", id)])).await?;
         let board = viewed.node.ok_or(AccessError::RepositoryUnavailable)?;
         Ok(View {
-            status: board.single_select("Status"),
-            stage: board.single_select("Stage"),
-            priority: board.single_select("Priority"),
+            status: board.single_select(STATUS),
+            stage: board.single_select(STAGE),
+            priority: board.single_select(PRIORITY),
             url: board.url,
             workflows: board.workflows.nodes,
         })
@@ -249,7 +260,8 @@ impl Client {
         &self,
         board: &str,
         content: &[String],
-    ) -> Result<(), AccessError> {
+    ) -> Result<Vec<String>, AccessError> {
+        let mut items = Vec::with_capacity(content.len());
         for chunk in content.chunks(ADDED_PER_REQUEST) {
             let mut variables =
                 BTreeMap::from([(String::from("board"), board)]);
@@ -266,9 +278,16 @@ impl Client {
             query.push_str(") {");
             query.push_str(&body);
             query.push_str(" }");
-            self.graphql::<_, IgnoredAny>(&query, variables).await?;
+            let mut added: BTreeMap<String, Added> =
+                self.graphql(&query, variables).await?;
+            for at in 0..chunk.len() {
+                let item = added
+                    .remove(&format!("i{at}"))
+                    .ok_or(AccessError::RequestFailed)?;
+                items.push(item.item.id);
+            }
         }
-        Ok(())
+        Ok(items)
     }
 
     async fn node_ids(&self) -> Result<(String, String), AccessError> {
@@ -366,7 +385,7 @@ pub async fn set_up(
         .as_ref()
         .ok_or_else(|| format!("board {} has no Status field", view.url))?;
     let sync = github::board::synced(
-        tracker.flow.board(selected.project.id),
+        &Wanted::statuses(tracker.flow.board(selected.project.id)),
         &status.options,
     );
     if sync.changes(&status.options) {

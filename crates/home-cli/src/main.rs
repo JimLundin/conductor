@@ -504,6 +504,46 @@ mod tests {
     }
 
     #[test]
+    fn check_fails_on_a_github_tracker_with_no_board_naming_the_board_command()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir()
+            .join(format!("home-check-boardless-{}", std::process::id()));
+        std::fs::create_dir_all(&root)?;
+        std::fs::write(
+            root.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n"
+            ),
+        )?;
+        let loaded = home_files::read(&root, adapters::ISSUERS);
+        let context = super::context();
+        let fresh =
+            fresh(&loaded.snapshot, context.now.secs(), &[7; home::DRAWS]);
+        let Asked::Flow(command) =
+            asked(&[String::from("check")], &loaded.snapshot, fresh)
+        else {
+            return Err("check isn't a flow command".into());
+        };
+        let mut trackers = Trackers::new(
+            &root,
+            loaded,
+            Some(root.join("data")),
+            crate::resolve::connect,
+        )?;
+        let (said, code) =
+            super::issues(&root, &mut trackers, command, &context);
+        std::fs::remove_dir_all(&root)?;
+        assert!(
+            said.contains(
+                "error  the tracker of standards: it has no board; `home project board standards` makes one\n"
+            ),
+            "{said}"
+        );
+        assert_eq!(code, 1, "{said}");
+        Ok(())
+    }
+
+    #[test]
     fn a_home_is_the_nearest_folder_holding_home_toml_only()
     -> std::io::Result<()> {
         let root = std::env::temp_dir()

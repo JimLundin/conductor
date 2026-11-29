@@ -15,9 +15,7 @@ resource = "/projects/local"
 adapter = "github"
 resource = "team/issues"
 credential = "fleet/github-issues"
-options = '''
-namespace = "work/"
-'''
+board = "PVT_kwHOAB"
 
 [projects.a1b2c3.backends.hosting]
 adapter = "github"
@@ -237,7 +235,9 @@ line. When the project's tracker table in `home.toml` has no `board`, it
 creates the board linked to the repository and writes the board's node id
 into that table as `board = "PVT_..."`. It never looks a board up by name,
 so a renamed title keeps the link. A tracker table that already names a
-board, as sm-decomp's does, keeps it.
+board, as sm-decomp's does, keeps it. Every GitHub tracker needs a board:
+`home check` and every issue command fail on a GitHub tracker with no
+`board`, naming `home project board <project>`.
 
 The board's Status field then gets one option per status on the project's
 board, in order, with the status's colour. An option whose name matches a
@@ -249,7 +249,7 @@ adds the repository's open issues to the board, since GitHub's auto-add
 workflow skips issues that already exist. Run it again after changing the
 project's statuses in `home.toml`.
 
-A project whose tracker names a board keeps each issue's status in the
+A GitHub project keeps each issue's status in the
 board's Status field, read and written with the board credential.
 `home issue move` to a status closes or reopens the issue first, as the
 status's role says: terminal closes it as completed, dropped as not
@@ -261,10 +261,7 @@ moved it, for instance through Item closed or Item reopened. Reading the
 issue then ends its log with that move, signed `github`, and checks the
 move against the flow's rules like any other move. The line isn't stored:
 the next `home` move logs its own line, starting from the Status GitHub
-set. A project with no board keeps its status in a `work/status/` label
-until the label migration (below) moves it onto its board. A status label left on
-an issue of a project with a board reads as a warning, and the next status
-move removes it.
+set.
 
 `home project board` also brings two more single-select fields in line,
 Stage with the flow's stages and Priority with the values of its `priority` field, each in
@@ -272,18 +269,17 @@ order. It creates a field that is missing, keeps the id, colour and
 description of an option whose name matches, and names every option it
 removed.
 
-On a project with a board, an issue's kind is its native issue type, and its
+An issue's kind is its native issue type, and its
 stage and priority are its values in the board's Stage and Priority fields.
-Conductor matches a kind to the issue type of the same name, ignoring case,
-and adds no `work/kind/`, `work/stage/` or `work/priority/` label. It reads
+Conductor matches a kind to the issue type of the same name, ignoring case.
+Every label on an issue is an ordinary label, read into the `labels` field. It reads
 the repository's types through the GraphQL `repository.issueTypes`
 connection with the repository's own credential, since GitHub refuses
 `user.issueTypes` to it. `home issue new` opens the issue with its type
 through the REST `type` parameter, then sets its Stage and Priority with
 the board credential, adding it to the board first. A move or a set
 changes the issue type through the REST `type` parameter, and sets a field
-as a status move sets the Status. A project without a board keeps the
-labels until the label migration.
+as a status move sets the Status.
 
 An account's issue types are Task, Bug and Feature until its owner adds
 more under Settings, Issue types. `home project access` names each kind that
@@ -293,43 +289,6 @@ The API can't turn a board's workflows on. `home project access` names
 each of Auto-add to project and Item reopened that is off, with the
 board's URL; turn them on there under Workflows, and point Item reopened at
 the board's first idle status and Item closed at its first terminal one.
-
-### The label migration
-
-`home project migrate-labels <project> [host-data-dir] [--dry-run]` moves a
-board project's `work/` labels onto the board, once. Run
-`home project board` first, so that the board names the Stage and Priority
-fields and every option a label needs. It reads every issue, open and
-closed, and skips pull requests. For each issue:
-
-- a `work/status/`, `work/stage/` or `work/priority/` label sets the
-  board's Status, Stage or Priority field, adding the issue to the board
-  first when it isn't an item yet;
-- a `work/kind/` label sets the issue type of the same name;
-- then the label comes off the issue.
-
-A field that already holds a value keeps it, since reads take the board
-over the label, and the label just comes off. The label stays, and the
-line for its issue says why, when no issue type matches its kind, when the
-board lacks its field or option, or when the issue has two labels for one
-field. Add the missing issue types in the account's settings, or remove
-the extra label, and run it again. Last, it deletes each label definition
-of the label mapping that no issue carries any longer.
-
-It prints a line per issue it changes or leaves a label on, the label
-definitions it deletes, and a count:
-
-```text
-#146: set Status ready, Stage build, issue type Task; remove work/kind/task, work/status/ready, work/stage/build
-#151: keep work/kind/spec: no issue type is named spec; add it in the account's settings under Issue types
-delete label definitions: work/status/ready, work/kind/task, work/stage/build
-issues read: 2; to change: 1; keeping a label: 1
-```
-
-With `--dry-run` it writes nothing and prints the same lines as the plan,
-under a first line that says so. Each write happens before the label it
-replaces comes off, so a run that stops part way leaves labels that the
-next run moves. A second run on migrated issues makes no write.
 
 ## Repository access and credentials
 

@@ -1,8 +1,8 @@
 use super::comments::{
     CREATED, LISTED, Writer, comment, human, lost, posted, sent,
 };
-use super::exchanges;
 use super::tracking::{issue, lookup, reply, tracker};
+use super::{Exchange, exchanges, off_board};
 use home::flow::command::{Change, Mutation};
 use home::issue::body::Body;
 use home::issue::{Entry, Issue, LogEvent, Note, Observation};
@@ -79,7 +79,22 @@ fn created(bodies: &[hyper::body::Bytes]) -> Vec<Value> {
         .iter()
         .filter(|body| !body.is_empty())
         .filter_map(|body| serde_json::from_slice::<Value>(body).ok())
+        .filter(|body| body.get("query").is_none())
         .collect()
+}
+
+fn types() -> Exchange {
+    Exchange {
+        path: "/graphql",
+        method: "POST",
+        ..reply(
+            "/graphql",
+            200,
+            &json!({"data": {"repository": {"issueTypes": {"nodes": [
+                {"name": "Task"}, {"name": "Spec"}
+            ]}}}}),
+        )
+    }
 }
 
 async fn open(writer: &Writer, fresh: Handle) -> Result<IssueId, WriteError> {
@@ -101,8 +116,10 @@ async fn opening_an_issue_sends_one_create_holding_its_marker_and_confirms_it_by
     let handle = handle(21);
     let (base, served) = exchanges(vec![
         reply(LIST, 200, &json!([issue(146, 9146)])),
+        types(),
         sent("POST", OPEN, &made(handle)?),
         reply(MADE, 200, &made(handle)?),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -111,7 +128,8 @@ async fn opening_an_issue_sends_one_create_holding_its_marker_and_confirms_it_by
     let sent = created(&served.await??);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["title"], "Opened by home");
-    assert_eq!(sent[0]["labels"], json!(["work/kind/task"]));
+    assert_eq!(sent[0]["labels"], json!([]));
+    assert_eq!(sent[0]["type"], json!("Task"));
     let body = sent[0]["body"].as_str().unwrap_or_default();
     assert!(body.starts_with("## What\n\n```project-data\n"), "{body}");
     assert!(
@@ -131,6 +149,7 @@ async fn a_lost_create_reply_retried_finds_its_marker_and_creates_nothing_more()
     let first = handle(22);
     let (base, served) = exchanges(vec![
         reply(LIST, 200, &json!([])),
+        types(),
         lost("POST", OPEN),
         reply(LIST, 200, &json!([made(first)?])),
     ])
@@ -153,6 +172,7 @@ async fn an_empty_scan_after_a_lost_create_reply_sends_nothing_again()
     let first = handle(24);
     let (base, served) = exchanges(vec![
         reply(LIST, 200, &json!([])),
+        types(),
         lost("POST", OPEN),
         reply(LIST, 200, &json!([issue(146, 9146)])),
     ])
@@ -184,10 +204,13 @@ async fn a_scan_showing_a_newer_issue_and_no_marker_sends_the_create_again()
     again["html_url"] = json!("https://github.com/owner/work/issues/148");
     let (base, served) = exchanges(vec![
         reply(LIST, 200, &json!([])),
+        types(),
         lost("POST", OPEN),
         reply(LIST, 200, &json!([newer])),
+        types(),
         sent("POST", OPEN, &again),
         reply("/repos/owner/work/issues/148", 200, &again),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -215,6 +238,7 @@ async fn a_note_is_one_marked_comment_and_reading_the_issue_lists_it_in_its_log(
         sent("POST", CREATED, &note),
         reply(LISTED, 200, &json!([human(), note.clone()])),
         reply(ISSUE, 200, &issue(146, 9146)),
+        off_board(1),
         reply(LISTED, 200, &json!([human(), note])),
     ])
     .await?;

@@ -21,11 +21,13 @@ pub const STAGE: &str = "Stage";
 
 pub const PRIORITY: &str = "Priority";
 
+pub const PRIORITY_FIELD: &str = "priority";
+
 #[must_use]
 pub fn field_of(name: &str) -> Option<&'static str> {
     match name {
         home::issue::STAGE => Some(STAGE),
-        "priority" => Some(PRIORITY),
+        PRIORITY_FIELD => Some(PRIORITY),
         _ => None,
     }
 }
@@ -37,7 +39,7 @@ pub fn values(flow: &Flow, field: &str) -> Vec<String> {
         PRIORITY => flow
             .fields
             .iter()
-            .find(|declared| declared.name == "priority")
+            .find(|declared| declared.name == PRIORITY_FIELD)
             .and_then(|declared| match &declared.value {
                 FieldType::Enum(values) => Some(values.clone()),
                 _ => None,
@@ -114,56 +116,61 @@ impl Sync {
     }
 }
 
-#[must_use]
-pub fn synced(statuses: &[Status], existing: &[StatusOption]) -> Sync {
-    let mut unclaimed: Vec<&StatusOption> = existing.iter().collect();
-    let options = statuses
-        .iter()
-        .map(|status| {
-            let found = unclaimed
-                .iter()
-                .position(|option| same(&option.name, &status.name))
-                .map(|at| unclaimed.remove(at));
-            StatusOption {
-                id: found.and_then(|option| option.id.clone()),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    pub name: String,
+    pub colour: Option<&'static str>,
+    pub description: Option<String>,
+}
+
+impl Wanted {
+    #[must_use]
+    pub fn statuses(statuses: &[Status]) -> Vec<Self> {
+        statuses
+            .iter()
+            .map(|status| Self {
                 name: status.name.clone(),
-                color: String::from(colour(status.colour)),
-                description: found.map_or_else(
-                    || status.role.word().to_string(),
-                    |option| option.description.clone(),
-                ),
-            }
-        })
-        .collect();
-    Sync {
-        options,
-        removed: unclaimed
+                colour: Some(colour(status.colour)),
+                description: Some(status.role.word().to_string()),
+            })
+            .collect()
+    }
+
+    #[must_use]
+    pub fn values(values: Vec<String>) -> Vec<Self> {
+        values
             .into_iter()
-            .map(|option| option.name.clone())
-            .collect(),
+            .map(|name| Self {
+                name,
+                colour: None,
+                description: None,
+            })
+            .collect()
     }
 }
 
 #[must_use]
-pub fn synced_values(values: &[String], existing: &[StatusOption]) -> Sync {
+pub fn synced(wanted: &[Wanted], existing: &[StatusOption]) -> Sync {
     let mut unclaimed: Vec<&StatusOption> = existing.iter().collect();
-    let options = values
+    let options = wanted
         .iter()
-        .map(|value| {
+        .map(|wanted| {
             let found = unclaimed
                 .iter()
-                .position(|option| same(&option.name, value))
+                .position(|option| same(&option.name, &wanted.name))
                 .map(|at| unclaimed.remove(at));
             StatusOption {
                 id: found.and_then(|option| option.id.clone()),
-                name: value.clone(),
-                color: found.map_or_else(
-                    || String::from("GRAY"),
-                    |option| option.color.clone(),
-                ),
-                description: found.map_or_else(String::new, |option| {
-                    option.description.clone()
-                }),
+                name: wanted.name.clone(),
+                color: wanted
+                    .colour
+                    .map(String::from)
+                    .or_else(|| found.map(|option| option.color.clone()))
+                    .unwrap_or_else(|| String::from(colour(None))),
+                description: found
+                    .map(|option| option.description.clone())
+                    .or_else(|| wanted.description.clone())
+                    .unwrap_or_default(),
             }
         })
         .collect();
@@ -306,7 +313,7 @@ pub fn field_plans(flow: &Flow, view: &View) -> Vec<FieldPlan> {
             }
             let held =
                 existing.as_ref().map_or(&[][..], |field| &field.options);
-            let sync = synced_values(&values, held);
+            let sync = synced(&Wanted::values(values), held);
             let write = match existing {
                 None => FieldWrite::Create,
                 Some(field) if sync.changes(held) => {

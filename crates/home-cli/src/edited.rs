@@ -291,7 +291,7 @@ impl Github {
                 labels: create.labels,
                 open: true,
                 reason: None,
-                issue_type: None,
+                issue_type: create.issue_type,
                 board: BTreeMap::new(),
                 milestone: None,
             },
@@ -565,17 +565,17 @@ impl Drop for Home {
 impl Home {
     fn new(
         name: &str,
-        labels: &[&str],
+        stage: Option<&str>,
         body: &str,
     ) -> Result<Self, Box<dyn Error>> {
-        let home = Self::fresh(name, labels, body)?;
+        let home = Self::fresh(name, stage, body)?;
         Operations::adopt(&home.root.join("data"), || Ok([7; 32]))?;
         Ok(home)
     }
 
     fn fresh(
         name: &str,
-        labels: &[&str],
+        stage: Option<&str>,
         body: &str,
     ) -> Result<Self, Box<dyn Error>> {
         let root = std::env::temp_dir()
@@ -584,7 +584,7 @@ impl Home {
         std::fs::write(
             root.join("home.toml"),
             format!(
-                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n"
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\nboard = \"PVT_standards\"\n"
             ),
         )?;
         let data = root.join("data");
@@ -595,11 +595,16 @@ impl Home {
             &NativeIssue {
                 title: String::from("Kept by GitHub"),
                 body: String::from(body),
-                labels: labels.iter().copied().map(String::from).collect(),
+                labels: Vec::from([String::from("Customer report")]),
                 open: true,
                 reason: None,
                 issue_type: None,
-                board: BTreeMap::new(),
+                board: stage
+                    .map(|held| {
+                        (String::from(github::board::STAGE), String::from(held))
+                    })
+                    .into_iter()
+                    .collect(),
                 milestone: None,
             },
         )?;
@@ -638,10 +643,9 @@ impl Home {
 }
 
 #[test]
-fn issue_move_stage_spec_on_a_github_issue_swaps_its_stage_label_and_nothing_else()
+fn issue_move_stage_spec_on_a_github_issue_sets_the_board_s_stage_and_nothing_else()
 -> Result<(), Box<dyn Error>> {
-    let home =
-        Home::new("move", &["Customer report", "work/stage/shape"], "Words\n")?;
+    let home = Home::new("move", Some("shape"), "Words\n")?;
     let (said, code) =
         home.home(&["issue", "move", "standards", "146", "stage", "spec"])?;
     assert!(said.starts_with("wrote standards 146\n"), "{said}");
@@ -656,13 +660,16 @@ fn issue_move_stage_spec_on_a_github_issue_swaps_its_stage_label_and_nothing_els
     assert_eq!(
         writes,
         [
-            "AddLabel(\"work/stage/spec\")",
-            "RemoveLabel(\"work/stage/shape\")",
+            "Board { field: \"Stage\", from: Some(\"shape\"), to: \"spec\" }",
             "comment"
         ]
     );
     let issue = home.issue()?;
-    assert_eq!(issue.labels, ["Customer report", "work/stage/spec"]);
+    assert_eq!(issue.labels, ["Customer report"]);
+    assert_eq!(
+        issue.board.get(github::board::STAGE).map(String::as_str),
+        Some("spec")
+    );
     assert_eq!(issue.body, "Words\n");
     assert!(!home.root.join("issues").exists());
     Ok(())
@@ -671,7 +678,7 @@ fn issue_move_stage_spec_on_a_github_issue_swaps_its_stage_label_and_nothing_els
 #[test]
 fn a_move_into_a_sign_off_stage_without_signing_off_is_refused_before_any_write()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("sign-off", &["work/stage/spec"], "Words\n")?;
+    let home = Home::new("sign-off", Some("spec"), "Words\n")?;
     home.home(&["issue", "show", "standards", "146"])?;
     home.requests();
     let (said, code) =
@@ -679,14 +686,20 @@ fn a_move_into_a_sign_off_stage_without_signing_off_is_refused_before_any_write(
     assert!(said.contains("needs its sign-off"), "{said}");
     assert_eq!(code, 1);
     assert_eq!(home.requests(), ["connect", "read"]);
-    assert_eq!(home.issue()?.labels, ["work/stage/spec"]);
+    assert_eq!(
+        home.issue()?
+            .board
+            .get(github::board::STAGE)
+            .map(String::as_str),
+        Some("spec")
+    );
     Ok(())
 }
 
 #[test]
 fn issue_body_on_a_github_issue_keeps_its_project_data_footer()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("body", &[], &format!("Old words\n\n{FOOTER}"))?;
+    let home = Home::new("body", None, &format!("Old words\n\n{FOOTER}"))?;
     let (said, code) =
         home.home(&["issue", "body", "standards", "146", "New", "words"])?;
     assert!(said.starts_with("wrote standards 146\n"), "{said}");
@@ -721,7 +734,7 @@ impl Home {
 #[test]
 fn issue_new_on_a_github_project_sends_one_create_holding_its_marker_and_prints_the_number_github_gave()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("new", &[], "Words\n")?;
+    let home = Home::new("new", None, "Words\n")?;
     let (said, code) =
         home.home(&["issue", "new", "standards", "task", "Opened by home"])?;
     assert_eq!(said, "wrote standards 147\n");
@@ -729,7 +742,8 @@ fn issue_new_on_a_github_project_sends_one_create_holding_its_marker_and_prints_
     assert_eq!(home.creates(), 1);
     let opened = home.opened()?;
     assert_eq!(opened.title, "Opened by home");
-    assert_eq!(opened.labels, ["work/kind/task"]);
+    assert_eq!(opened.labels, Vec::<String>::new());
+    assert_eq!(opened.issue_type.as_deref(), Some("task"));
     let (human, footer) = opened
         .body
         .split_once("```project-data\n")
@@ -752,7 +766,7 @@ fn issue_new_on_a_github_project_sends_one_create_holding_its_marker_and_prints_
 #[test]
 fn a_lost_create_reply_retried_finds_the_issue_and_creates_nothing_more()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("lost-create", &[], "Words\n")?;
+    let home = Home::new("lost-create", None, "Words\n")?;
     std::fs::write(home.root.join("data").join(LOSE), "")?;
     let new = ["issue", "new", "standards", "task", "Opened by home"];
     let (said, code) = home.home(&new)?;
@@ -775,7 +789,7 @@ fn a_lost_create_reply_retried_finds_the_issue_and_creates_nothing_more()
 #[test]
 fn issue_note_on_a_github_issue_adds_one_comment_and_issue_show_lists_it_in_the_log()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("note", &[], "Words\n")?;
+    let home = Home::new("note", None, "Words\n")?;
     let (said, code) =
         home.home(&["issue", "note", "standards", "146", "worker", "started"])?;
     assert!(said.starts_with("wrote standards 146\n"), "{said}");
@@ -818,7 +832,7 @@ impl Home {
 #[test]
 fn issue_note_on_a_fresh_data_directory_creates_the_operation_store_under_an_identity_of_its_own()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::fresh("fresh-store", &[], "Words\n")?;
+    let home = Home::fresh("fresh-store", None, "Words\n")?;
     let note = ["issue", "note", "standards", "146", "worker", "started"];
     let (said, code) = home.home(&note)?;
     assert!(said.starts_with("wrote standards 146\n"), "{said}");
@@ -836,7 +850,7 @@ fn issue_note_on_a_fresh_data_directory_creates_the_operation_store_under_an_ide
 #[test]
 fn a_second_write_reuses_the_store_and_the_identity_the_first_created()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::fresh("second-write", &[], "Words\n")?;
+    let home = Home::fresh("second-write", None, "Words\n")?;
     let note = ["issue", "note", "standards", "146", "worker", "started"];
     home.home(&note)?;
     let (said, code) = home.home(&note)?;
@@ -851,7 +865,7 @@ fn a_second_write_reuses_the_store_and_the_identity_the_first_created()
 #[test]
 fn issue_note_on_a_store_a_host_bound_writes_under_that_host_identity()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("host-store", &[], "Words\n")?;
+    let home = Home::new("host-store", None, "Words\n")?;
     let (said, code) =
         home.home(&["issue", "note", "standards", "146", "worker", "started"])?;
     assert_eq!(code, 0, "{said}");
@@ -862,7 +876,7 @@ fn issue_note_on_a_store_a_host_bound_writes_under_that_host_identity()
 #[test]
 fn a_lost_note_reply_retried_finds_the_comment_and_posts_nothing_more()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("lost-note", &[], "Words\n")?;
+    let home = Home::new("lost-note", None, "Words\n")?;
     std::fs::write(home.root.join("data").join(LOSE), "")?;
     let note = ["issue", "note", "standards", "146", "worker", "started"];
     let (said, code) = home.home(&note)?;
@@ -883,17 +897,17 @@ fn a_lost_note_reply_retried_finds_the_comment_and_posts_nothing_more()
 #[test]
 fn issue_set_parent_on_a_github_issue_makes_it_a_sub_issue_and_writes_no_footer()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("parent", &[], "Words\n")?;
+    let home = Home::new("parent", None, "Words\n")?;
     keep(
         &home.root.join("data"),
         "140",
         &NativeIssue {
             title: String::from("The spec"),
             body: String::new(),
-            labels: Vec::from([String::from("work/kind/spec")]),
+            labels: Vec::new(),
             open: true,
             reason: None,
-            issue_type: None,
+            issue_type: Some(String::from("Spec")),
             board: BTreeMap::new(),
             milestone: None,
         },
@@ -918,7 +932,7 @@ fn issue_set_parent_on_a_github_issue_makes_it_a_sub_issue_and_writes_no_footer(
 #[test]
 fn issue_set_parent_to_an_issue_missing_from_a_complete_cached_listing_is_refused()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("missing-parent", &[], "Words\n")?;
+    let home = Home::new("missing-parent", None, "Words\n")?;
     let loaded = home_files::read(&home.root, adapters::ISSUERS);
     let project = loaded.snapshot.project("standards").ok_or("project")?.id;
     let trackers = Trackers::new(
@@ -951,10 +965,10 @@ fn spec(data: &Path, id: &str) -> Result<(), String> {
         &NativeIssue {
             title: String::from("The spec"),
             body: String::new(),
-            labels: Vec::from([String::from("work/kind/spec")]),
+            labels: Vec::new(),
             open: true,
             reason: None,
-            issue_type: None,
+            issue_type: Some(String::from("Spec")),
             board: BTreeMap::new(),
             milestone: None,
         },
@@ -964,7 +978,7 @@ fn spec(data: &Path, id: &str) -> Result<(), String> {
 #[test]
 fn a_write_after_an_edit_on_github_plans_from_a_fresh_read_and_goes_ahead()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("fresh-plan", &["work/stage/shape"], "Words\n")?;
+    let home = Home::new("fresh-plan", Some("shape"), "Words\n")?;
     home.home(&["issue", "show", "standards", "146"])?;
     let mut edited = home.issue()?;
     edited.title = String::from("Retitled on GitHub");
@@ -975,7 +989,10 @@ fn a_write_after_an_edit_on_github_plans_from_a_fresh_read_and_goes_ahead()
     assert_eq!(code, 0, "{said}");
     let issue = home.issue()?;
     assert_eq!(issue.title, "Retitled on GitHub");
-    assert_eq!(issue.labels, ["work/stage/spec"]);
+    assert_eq!(
+        issue.board.get(github::board::STAGE).map(String::as_str),
+        Some("spec")
+    );
     Ok(())
 }
 
@@ -998,7 +1015,7 @@ fn by_someone(home: &Home, issue: &str) -> Result<(), String> {
 #[test]
 fn a_note_whose_request_never_reached_github_is_sent_again_once_a_newer_comment_shows_the_list_caught_up()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("dropped-note", &[], "Words\n")?;
+    let home = Home::new("dropped-note", None, "Words\n")?;
     std::fs::write(home.root.join("data").join(DROP), "")?;
     let note = ["issue", "note", "standards", "146", "worker", "started"];
     let (said, code) = home.home(&note)?;
@@ -1022,7 +1039,7 @@ fn a_note_whose_request_never_reached_github_is_sent_again_once_a_newer_comment_
 #[test]
 fn a_create_whose_request_never_reached_github_is_sent_again_once_a_newer_issue_shows_the_list_caught_up()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("dropped-create", &[], "Words\n")?;
+    let home = Home::new("dropped-create", None, "Words\n")?;
     std::fs::write(home.root.join("data").join(DROP), "")?;
     let new = ["issue", "new", "standards", "task", "Opened by home"];
     let (said, code) = home.home(&new)?;
@@ -1059,7 +1076,7 @@ fn a_create_whose_request_never_reached_github_is_sent_again_once_a_newer_issue_
 #[test]
 fn a_create_is_confirmed_by_reading_the_issue_github_made_while_its_listing_lags()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("lagging-create", &[], "Words\n")?;
+    let home = Home::new("lagging-create", None, "Words\n")?;
     let new = ["issue", "new", "standards", "task", "Opened by home"];
     std::fs::write(home.root.join("data").join(LAG), "")?;
     let (said, code) = home.home(&new)?;
@@ -1072,7 +1089,7 @@ fn a_create_is_confirmed_by_reading_the_issue_github_made_while_its_listing_lags
 #[test]
 fn issue_set_parent_to_an_issue_opened_after_the_cached_listing_reads_it_from_github()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("late-parent", &[], "Words\n")?;
+    let home = Home::new("late-parent", None, "Words\n")?;
     let loaded = home_files::read(&home.root, adapters::ISSUERS);
     let project = loaded.snapshot.project("standards").ok_or("project")?.id;
     let trackers = Trackers::new(
@@ -1097,7 +1114,7 @@ fn issue_set_parent_to_an_issue_opened_after_the_cached_listing_reads_it_from_gi
 #[test]
 fn issue_set_parent_to_an_issue_github_lacks_is_refused_with_no_listing_cached()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("unlisted-parent", &[], "Words\n")?;
+    let home = Home::new("unlisted-parent", None, "Words\n")?;
     let (said, code) =
         home.home(&["issue", "set", "standards", "146", "parent=999"])?;
     assert!(said.contains("no issue 999 in standards"), "{said}");
@@ -1115,7 +1132,7 @@ fn unsettled(home: &Home) -> Result<usize, Box<dyn Error>> {
 #[test]
 fn a_relation_write_whose_reply_was_lost_is_resumed_on_the_rerun()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("lost-relation", &[], "Words\n")?;
+    let home = Home::new("lost-relation", None, "Words\n")?;
     spec(&home.root.join("data"), "140")?;
     std::fs::write(home.root.join("data").join(LOSE), "")?;
     let set = ["issue", "set", "standards", "146", "parent=140"];
@@ -1140,7 +1157,7 @@ fn a_relation_write_whose_reply_was_lost_is_resumed_on_the_rerun()
 #[test]
 fn a_relation_write_whose_request_never_reached_github_is_sent_on_the_rerun()
 -> Result<(), Box<dyn Error>> {
-    let home = Home::new("dropped-relation", &[], "Words\n")?;
+    let home = Home::new("dropped-relation", None, "Words\n")?;
     spec(&home.root.join("data"), "140")?;
     std::fs::write(home.root.join("data").join(DROP), "")?;
     let set = ["issue", "set", "standards", "146", "parent=140"];

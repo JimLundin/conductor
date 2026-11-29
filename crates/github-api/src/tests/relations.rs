@@ -1,6 +1,6 @@
 use super::comments::Writer;
 use super::tracking::{STANDARDS, issue, lookup, reply};
-use super::{Exchange, exchanges};
+use super::{Exchange, exchanges, off_board};
 use home::issue::{RelationChange, RelationRequest};
 use home::operations::{Handle, Progress, Step};
 use home::tracker::Ids;
@@ -139,7 +139,8 @@ fn bodies(served: &[hyper::body::Bytes]) -> Vec<Value> {
     served
         .iter()
         .filter(|body| !body.is_empty())
-        .filter_map(|body| serde_json::from_slice(body).ok())
+        .filter_map(|body| serde_json::from_slice::<Value>(body).ok())
+        .filter(|body| body.get("query").is_none())
         .collect()
 }
 
@@ -148,12 +149,15 @@ async fn setting_parent_to_an_issue_of_the_same_repository_adds_a_sub_issue_and_
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(PARENT, 200, &parent(3)),
         reply(CHILDREN, 200, &json!([])),
         sent("POST", ADOPT, 201),
         reply(CHILD, 200, &child(Some(140), PROSE)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -177,12 +181,15 @@ async fn setting_parent_to_an_issue_of_another_tracked_repository_adds_a_sub_iss
         json!("{api}/repos/owner/standards/issues/146");
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(SPEC, 200, &spec),
         reply(CHILDREN, 200, &json!([])),
         sent("POST", ADOPT_SPEC, 201),
         reply(CHILD, 200, &adopted),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -216,10 +223,13 @@ async fn setting_parent_to_an_issue_of_a_project_no_repository_tracks_writes_the
     );
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         sent("PATCH", CHILD, 200),
         reply(CHILD, 200, &child(None, &footed)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -237,12 +247,15 @@ async fn an_uncertain_relation_write_is_recorded_and_settles_once_the_sub_issue_
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(PARENT, 200, &parent(3)),
         reply(CHILDREN, 200, &json!([])),
         lost("POST", ADOPT),
         reply(CHILD, 200, &child(Some(140), PROSE)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -268,12 +281,15 @@ async fn moving_a_sub_issue_to_another_parent_replaces_its_parent()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(Some(139), PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(Some(139), PROSE)),
+        off_board(1),
         reply(PARENT, 200, &parent(3)),
         reply(CHILDREN, 200, &json!([])),
         sent("POST", ADOPT, 201),
         reply(CHILD, 200, &child(Some(140), PROSE)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -295,10 +311,13 @@ async fn clearing_a_native_parent_removes_the_sub_issue() -> anyhow::Result<()>
 {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(Some(139), PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(Some(139), PROSE)),
+        off_board(1),
         sent("DELETE", ORPHAN, 200),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -314,8 +333,10 @@ async fn a_parent_holding_100_sub_issues_is_refused_before_any_write()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(PARENT, 200, &parent(100)),
         reply(CHILDREN, 200, &json!([])),
     ])
@@ -338,8 +359,10 @@ async fn a_sub_issue_github_finds_invalid_leaves_the_operation_ready()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, PROSE)),
+        off_board(1),
         reply(PARENT, 200, &parent(3)),
         reply(CHILDREN, 200, &json!([])),
         Exchange {
@@ -369,18 +392,22 @@ async fn setting_blocked_by_adds_and_removes_dependencies_by_the_blockers_ids()
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &blocked(&[150])),
         reply(BLOCKERS, 200, &json!([blocker(150)])),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &blocked(&[150])),
         reply(BLOCKERS, 200, &json!([blocker(150)])),
+        off_board(1),
         reply(NEW_BLOCKER, 200, &target(151)),
         reply(OLD_BLOCKER, 200, &target(150)),
         sent("POST", BLOCK, 201),
         reply(CHILD, 200, &blocked(&[150, 151])),
         reply(BLOCKERS, 200, &json!([blocker(150), blocker(151)])),
+        off_board(1),
         reply(OLD_BLOCKER, 200, &target(150)),
         sent("DELETE", UNBLOCK, 200),
         reply(CHILD, 200, &blocked(&[151])),
         reply(BLOCKERS, 200, &json!([blocker(151)])),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -404,14 +431,18 @@ async fn a_parent_kept_in_the_footer_moves_to_a_sub_issue() -> anyhow::Result<()
     );
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &child(None, &footed)),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &child(None, &footed)),
+        off_board(1),
         reply(PARENT, 200, &parent(3)),
         reply(CHILDREN, 200, &json!([])),
         sent("POST", ADOPT, 201),
         reply(CHILD, 200, &child(Some(140), &footed)),
+        off_board(1),
         sent("PATCH", CHILD, 200),
         reply(CHILD, 200, &child(Some(140), PROSE)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;
@@ -435,10 +466,13 @@ async fn blocked_by_an_issue_of_another_tracked_repository_stays_in_the_footer()
     );
     let (base, served) = exchanges(vec![
         reply(CHILD, 200, &blocked(&[])),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
         reply(CHILD, 200, &blocked(&[])),
+        off_board(1),
         sent("PATCH", CHILD, 200),
         reply(CHILD, 200, &child(None, &footed)),
+        off_board(1),
     ])
     .await?;
     let writer = Writer::new(&base)?;

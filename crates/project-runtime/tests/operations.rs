@@ -42,8 +42,8 @@ fn transition() -> Result<Intent, &'static str> {
         return Err("not an issue change");
     };
     *writes = Vec::from([
-        IssueWrite::RemoveLabel(String::from("work/status/open")),
-        IssueWrite::AddLabel(String::from("work/status/active")),
+        IssueWrite::RemoveLabel(String::from("triage")),
+        IssueWrite::AddLabel(String::from("accepted")),
     ]);
     Ok(intent)
 }

@@ -319,6 +319,8 @@ async fn a_credential_without_issue_writes_fails_the_write_preflight_and_sends_n
             mapping.clone(),
             home::tracker::Ids::default(),
             github::access::Repositories::default(),
+            super::tracking::boards("http://127.0.0.1:9")?,
+            String::from(super::tracking::BOARD),
         );
     assert_eq!(
         writing.capabilities(),
@@ -331,6 +333,8 @@ async fn a_credential_without_issue_writes_fails_the_write_preflight_and_sends_n
         mapping,
         home::tracker::Ids::default(),
         github::access::Repositories::default(),
+        super::tracking::boards(&base)?,
+        String::from(super::tracking::BOARD),
     );
     let capabilities = reading.capabilities();
     let writer = Writer::with(reading, capabilities)?;

@@ -4,10 +4,9 @@ use std::process::Command;
 
 const FLOW: &str = include_str!("../../home/src/flow/test-flow.toml");
 
-const COMMANDS: [&str; 28] = [
+const COMMANDS: [&str; 27] = [
     "home project access <project> [host-data-dir]",
     "home project board <project> [host-data-dir]",
-    "home project migrate-labels <project> [host-data-dir] [--dry-run]",
     "home project capabilities <project>",
     "home project operation-status <handle> [--data-dir <dir>]",
     "home check",

@@ -148,9 +148,7 @@ fn found(
 }
 
 fn add() -> Exchange {
-    graphql(
-        &json!({"data":{"addProjectV2ItemById":{"item":{"id":"PVTI_item"}}}}),
-    )
+    graphql(&json!({"data":{"i0":{"item":{"id":"PVTI_item"}}}}))
 }
 
 fn set() -> Exchange {
@@ -225,7 +223,7 @@ fn made(create: &Value) -> Value {
 }
 
 #[tokio::test]
-async fn a_new_issue_on_a_board_gets_its_kind_as_the_issue_type_and_its_stage_and_priority_as_board_fields_and_no_work_label()
+async fn a_new_issue_on_a_board_gets_its_kind_as_the_issue_type_and_its_stage_and_priority_as_board_fields_and_no_label()
 -> anyhow::Result<()> {
     let probe = Writer::new("http://127.0.0.1:9")?;
     let fresh = handle(31);
@@ -271,7 +269,7 @@ async fn a_new_issue_on_a_board_gets_its_kind_as_the_issue_type_and_its_stage_an
     assert_eq!(bodies[4]["variables"]["field"], "Priority");
     assert_eq!(
         bodies[5]["variables"],
-        json!({"board":"PVT_work","content":"I_made"})
+        json!({"board":"PVT_work","c0":"I_made"})
     );
     assert_eq!(
         bodies[6]["variables"],

@@ -1,4 +1,4 @@
-use super::{Exchange, exchanges};
+use super::{Exchange, exchanges, off_board};
 use crate::{Client, Tracker, credential::Source};
 use github::access::{Repositories, Repository};
 use home::ProjectId;
@@ -86,6 +86,18 @@ fn pull() -> Value {
     value
 }
 
+pub(super) const BOARD: &str = "PVT_work";
+
+pub(super) fn boards(base: &str) -> anyhow::Result<Client> {
+    Ok(Client::new(
+        Repository::parse("owner/work")?,
+        &Source::Classic {
+            token: "boards-fixture".into(),
+        },
+        base,
+    )?)
+}
+
 pub(super) fn tracker(base: &str) -> anyhow::Result<Tracker> {
     let client = Client::new(
         Repository::parse("owner/work")?,
@@ -109,6 +121,8 @@ pub(super) fn tracker(base: &str) -> anyhow::Result<Tracker> {
         Repositories::default()
             .with(ProjectId::new(1), Repository::parse("owner/work")?)
             .with(STANDARDS, Repository::parse("owner/standards")?),
+        boards(base)?,
+        String::from(BOARD),
     ))
 }
 
@@ -138,6 +152,7 @@ async fn all_issue_pages_are_authenticated_and_pull_requests_are_excluded()
             "<{api}/repositories/88/issues?page=2>; rel=\"next\"",
         ),
         reply(SECOND, 200, &json!([issue(9, 802)])),
+        off_board(1),
         reply(NUMBER, 200, &pull()),
     ])
     .await?;
@@ -179,6 +194,7 @@ async fn redirects_verify_the_destination_and_keep_the_issue_s_number()
         moved("{api}/repositories/88/issues/7"),
         repo(),
         reply("/repositories/88/issues/7", 200, &issue(7, 901)),
+        off_board(1),
         reply(
             "/repos/owner/work/issues/7/comments?per_page=100&page=1",
             200,
@@ -187,6 +203,7 @@ async fn redirects_verify_the_destination_and_keep_the_issue_s_number()
         moved("{api}/repositories/88/issues/12"),
         repo(),
         reply("/repositories/88/issues/12", 200, &issue(12, 901)),
+        off_board(1),
         with_header(
             reply(NUMBER, 301, &json!({})),
             "location",
@@ -272,6 +289,7 @@ async fn a_foreign_page_or_mismatched_issue_url_cannot_replace_the_project_snaps
         foreign("<{api}/repos/elsewhere/work/issues?page=2>; rel=\"next\""),
         foreign("<{api}/repos/owner/work/issues?page=1>; rel=\"next\""),
         reply(NUMBER, 200, &wrong_repository),
+        off_board(1),
         reply(NUMBER, 200, &issue(3,901)),
     ]).await?;
     let tracker = tracker(&base)?;
@@ -298,7 +316,7 @@ async fn an_unrecognized_native_reason_preserves_the_issue_and_its_diagnostic()
     unusual["state"] = json!("closed");
     unusual["state_reason"] = json!("future_reason");
     let (base, completed) =
-        exchanges(vec![reply(NUMBER, 200, &unusual)]).await?;
+        exchanges(vec![reply(NUMBER, 200, &unusual), off_board(1)]).await?;
     let observed = tracker(&base)?.read(lookup("7")?).await?;
     assert_eq!(observed.id().to_string(), "7");
     assert!(
@@ -345,11 +363,14 @@ async fn only_the_issue_s_number_can_address_an_issue() -> anyhow::Result<()> {
 #[tokio::test]
 async fn an_issue_s_number_is_its_id_and_its_api_id_is_among_its_addresses()
 -> anyhow::Result<()> {
-    let (base, completed) = exchanges(vec![reply(
-        "/repos/owner/work/issues/146",
-        200,
-        &issue(146, 6_663_214_162),
-    )])
+    let (base, completed) = exchanges(vec![
+        reply(
+            "/repos/owner/work/issues/146",
+            200,
+            &issue(146, 6_663_214_162),
+        ),
+        off_board(1),
+    ])
     .await?;
     let record = tracker(&base)?.read(lookup("146")?).await?;
     assert_eq!(record.id().to_string(), "146");
@@ -402,6 +423,7 @@ async fn a_sub_issue_reads_its_parent_issue_as_its_parent() -> anyhow::Result<()
             200,
             &sub_issue_of("{api}/repos/owner/work/issues/3"),
         ),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
     ])
     .await?;
@@ -421,6 +443,7 @@ async fn an_issue_with_blocked_by_dependencies_reads_them_in_blocked_by()
     let (base, completed) = exchanges(vec![
         reply(FIRST, 200, &json!([blocked(2)])),
         reply(BLOCKERS, 200, &json!([issue(5, 905), issue(6, 906)])),
+        off_board(1),
     ])
     .await?;
     let listed = tracker(&base)?.list(page(None)).await?;
@@ -445,6 +468,7 @@ async fn a_footer_relation_reads_beside_the_native_relations()
     let (base, completed) = exchanges(vec![
         reply(NUMBER, 200, &value),
         reply(BLOCKERS, 200, &json!([issue(5, 905)])),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
     ])
     .await?;
@@ -467,6 +491,7 @@ async fn a_sub_issue_whose_parent_is_in_another_tracked_repository_reads_that_pr
             200,
             &sub_issue_of("{api}/repos/Owner/Standards/issues/146"),
         ),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
     ])
     .await?;
@@ -493,6 +518,7 @@ async fn a_native_relation_in_a_repository_no_project_tracks_is_reported_and_lef
             200,
             &sub_issue_of("{api}/repos/owner/other/issues/3"),
         ),
+        off_board(1),
         reply(COMMENTS, 200, &json!([])),
     ])
     .await?;
@@ -541,6 +567,10 @@ async fn a_listing_page_reads_the_blockers_of_its_issues_at_once()
                             })
                             .collect::<Vec<_>>();
                         (200, json!(page))
+                    } else if path == "/graphql" {
+                        let nodes = BLOCKED
+                            .map(|_| json!({"projectItems": {"nodes": []}}));
+                        (200, json!({"data": {"nodes": nodes}}))
                     } else if tokio::time::timeout(
                         std::time::Duration::from_secs(5),
                         together.wait(),

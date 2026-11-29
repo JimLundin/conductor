@@ -86,7 +86,7 @@ fn tracked(name: &str) -> Result<Scratch, Box<dyn Error>> {
     fs::write(
         home.0.join("home.toml"),
         format!(
-            "{}\n[projects.{FOLDER}]\nname = \"sample\"\ntitle = \"Sample\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.{FOLDER}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\ncredential = \"{REFERENCE}\"\n",
+            "{}\n[projects.{FOLDER}]\nname = \"sample\"\ntitle = \"Sample\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.{FOLDER}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\ncredential = \"{REFERENCE}\"\nboard = \"PVT_issues\"\n",
             include_str!("../../home/src/flow/test-flow.toml"),
         ),
     )?;

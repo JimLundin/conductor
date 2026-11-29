@@ -13,8 +13,6 @@ const READ: &str = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { proj
 
 const FIND: &str = "query($owner: String!, $name: String!, $number: Int!, $board: ID!, $field: String!) { repository(owner: $owner, name: $name) { issue(number: $number) { id projectItems(first: 20) { nodes { id project { id } } } } } node(id: $board) { ... on ProjectV2 { field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name color description } } } } } }";
 
-const ADD: &str = "mutation($board: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $board, contentId: $content}) { item { id } } }";
-
 const SET: &str = "mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }";
 
 pub struct Items {
@@ -73,22 +71,6 @@ struct Content {
 #[derive(Deserialize)]
 struct Fielded {
     field: Option<StatusField>,
-}
-
-#[derive(Deserialize)]
-struct Added {
-    #[serde(rename = "addProjectV2ItemById")]
-    add: AddedItem,
-}
-
-#[derive(Deserialize)]
-struct AddedItem {
-    item: Made,
-}
-
-#[derive(Deserialize)]
-struct Made {
-    id: String,
 }
 
 #[derive(Serialize)]
@@ -185,18 +167,12 @@ impl Items {
         let item = if let Some(item) = on_board {
             item
         } else {
-            let added: Added = self
-                .client
-                .graphql(
-                    ADD,
-                    BTreeMap::from([
-                        ("board", self.id.as_str()),
-                        ("content", issue.id.as_str()),
-                    ]),
-                )
+            self.client
+                .add_items(&self.id, &[issue.id])
                 .await
-                .map_err(unsent)?;
-            added.add.item.id
+                .map_err(unsent)?
+                .pop()
+                .ok_or(SendFailure::Unknown)?
         };
         self.client
             .graphql::<_, serde::de::IgnoredAny>(

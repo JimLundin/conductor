@@ -35,7 +35,7 @@ pub struct Tracker {
     config: Configuration,
     pub(crate) ids: Ids,
     pub(crate) repositories: Repositories,
-    pub(crate) board: Option<Items>,
+    pub(crate) board: Items,
 }
 
 impl Client {
@@ -46,6 +46,8 @@ impl Client {
         config: Configuration,
         ids: Ids,
         repositories: Repositories,
+        boards: Self,
+        board: String,
     ) -> Tracker {
         Tracker {
             client: self,
@@ -53,29 +55,22 @@ impl Client {
             config,
             ids,
             repositories,
-            board: None,
+            board: Items {
+                client: boards,
+                id: board,
+            },
         }
     }
 }
 
 impl Tracker {
-    #[must_use]
-    pub fn on_board(mut self, client: Client, id: String) -> Self {
-        self.config = self.config.on_board(true);
-        self.board = Some(Items { client, id });
-        self
-    }
-
     pub(crate) async fn held(
         &self,
         issues: &[&str],
     ) -> Result<Vec<Held>, ReadFailure> {
-        match &self.board {
-            Some(board) => {
-                board.held(issues, &self.flow, self.config.project).await
-            }
-            None => Ok(issues.iter().map(|_| Held::default()).collect()),
-        }
+        self.board
+            .held(issues, &self.flow, self.config.project)
+            .await
     }
 
     pub(crate) async fn held_by(

@@ -178,6 +178,13 @@ fn answer(
             let edited = comment(base, posted);
             (200, edited)
         }
+        (&Method::POST, ["graphql"]) => {
+            let read = sent["variables"]["ids"].as_array().map_or(0, Vec::len);
+            let nodes: Vec<Value> = (0..read)
+                .map(|_| json!({"projectItems": {"nodes": []}}))
+                .collect();
+            (200, json!({"data": {"nodes": nodes}}))
+        }
         _ => (404, json!({"message": "Not Found"})),
     }
 }
@@ -332,7 +339,7 @@ fn backends(repo: &str) -> Backends {
             resource: format!("owner/{repo}"),
             credential: CredentialRef::try_from(format!("host/{repo}")).ok(),
             options: String::new(),
-            board: None,
+            board: Some(String::from(super::tracking::BOARD)),
         }),
         ..Backends::default()
     }
@@ -353,6 +360,7 @@ impl Host {
                 "[\"host/{repo}\"]\nrepository = \"owner/{repo}\"\nwrite_issues = true\n[\"host/{repo}\".source]\nkind = \"fine_grained\"\ntoken = \"fixture\"\n"
             )?;
         }
+        entries.push_str("[\"fleet/github-boards-owner\"]\naccount = \"owner\"\n[\"fleet/github-boards-owner\".source]\nkind = \"classic\"\ntoken = \"boards-fixture\"\n");
         std::fs::write(&path, entries)?;
         #[cfg(unix)]
         {
@@ -377,6 +385,9 @@ impl Host {
             project,
             backends(repo),
             flow()?,
+            HostCredentials::with_fleet(self.dir.path(), |_, _| {
+                Ok(project_runtime::transport::SharedCredential::Standalone)
+            }),
             &github.base,
         )
         .map_err(anyhow::Error::msg)
@@ -402,6 +413,8 @@ impl Host {
                     .map_err(anyhow::Error::msg)?,
                 home::tracker::Ids::default(),
                 github::access::Repositories::default(),
+                super::tracking::boards(&github.base)?,
+                String::from(super::tracking::BOARD),
             );
         let mut registry = Registry::default();
         registry
@@ -481,7 +494,7 @@ fn body(name: &str, text: &str) -> anyhow::Result<String> {
 fn writes(requests: &[(Method, String)]) -> Vec<(Method, String)> {
     requests
         .iter()
-        .filter(|(method, _)| *method != Method::GET)
+        .filter(|(method, path)| *method != Method::GET && path != "/graphql")
         .cloned()
         .collect()
 }

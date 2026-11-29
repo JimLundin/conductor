@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::board::{FLOW, Home, rest, sent};
 use super::tracking::issue;
-use super::{Exchange, exchanges};
+use super::{Exchange, exchanges, off_board};
 
 const MILESTONES: &str =
     "/repos/owner/work/milestones?state=all&per_page=100&page=1";
@@ -33,7 +33,7 @@ struct Tracked {
 
 impl Tracked {
     fn new(base: &str) -> anyhow::Result<Self> {
-        let home = Home::new("", "")?;
+        let home = Home::new("board = \"PVT_work\"\n", "")?;
         let snapshot = home_files::configuration(
             home.catalog.path(),
             home::tracker::Issuers::new(&[github::ISSUER]),
@@ -243,6 +243,13 @@ fn native(title: Option<&str>) -> NativeIssue {
     }
 }
 
+fn writes(bodies: &[hyper::body::Bytes]) -> anyhow::Result<Vec<Value>> {
+    Ok(sent(bodies)?
+        .into_iter()
+        .filter(|body| body.get("query").is_none())
+        .collect())
+}
+
 fn patch(path: &'static str, reply: &Value) -> Exchange {
     Exchange {
         method: "PATCH",
@@ -280,15 +287,17 @@ async fn setting_a_spec_s_milestone_sets_the_spec_s_native_milestone()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(SPEC, &on(146, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(SPEC, &on(146, Some("1. Tables"))),
         rest(SPEC, &on(146, Some("1. Tables"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
     let written = tracked.set(&native(None), "1. Tables").await?;
     assert_eq!(written.milestone.as_deref(), Some("1. Tables"));
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": 1})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": 1})]);
     Ok(())
 }
 
@@ -297,9 +306,11 @@ async fn moving_a_spec_to_another_milestone_moves_its_native_milestone()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(SPEC, &on(146, Some("1. Tables"))),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(SPEC, &on(146, Some("3. Owned playable slice"))),
         rest(SPEC, &on(146, Some("3. Owned playable slice"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
@@ -310,7 +321,7 @@ async fn moving_a_spec_to_another_milestone_moves_its_native_milestone()
         written.milestone.as_deref(),
         Some("3. Owned playable slice")
     );
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": 3})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": 3})]);
     Ok(())
 }
 
@@ -319,14 +330,16 @@ async fn clearing_a_spec_s_milestone_clears_the_spec_s_native_milestone()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(SPEC, &on(146, Some("1. Tables"))),
+        off_board(1),
         patch(SPEC, &on(146, None)),
         rest(SPEC, &on(146, None)),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
     let written = tracked.set(&native(Some("1. Tables")), "").await?;
     assert_eq!(written.milestone, None);
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": null})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": null})]);
     Ok(())
 }
 
@@ -335,9 +348,11 @@ async fn a_task_opened_under_a_spec_in_a_milestone_takes_the_spec_s_native_miles
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(TASK, &on(147, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(TASK, &on(147, Some("1. Tables"))),
         rest(TASK, &on(147, Some("1. Tables"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
@@ -351,7 +366,7 @@ async fn a_task_opened_under_a_spec_in_a_milestone_takes_the_spec_s_native_miles
             Vec::from([tracked.parented(146)?]),
         )
         .await??;
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": 1})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": 1})]);
     Ok(())
 }
 
@@ -360,9 +375,11 @@ async fn giving_a_task_a_parent_sets_its_native_milestone_to_the_spec_s()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(TASK, &on(147, Some("1. Tables"))),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(TASK, &on(147, Some("3. Owned playable slice"))),
         rest(TASK, &on(147, Some("3. Owned playable slice"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
@@ -379,7 +396,7 @@ async fn giving_a_task_a_parent_sets_its_native_milestone_to_the_spec_s()
             Vec::from([tracked.parented(146)?]),
         )
         .await??;
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": 3})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": 3})]);
     Ok(())
 }
 
@@ -388,25 +405,34 @@ async fn a_rerun_after_one_task_s_milestone_write_failed_sends_only_that_task_s_
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(SPEC, &on(146, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(SPEC, &on(146, Some("1. Tables"))),
         rest(SPEC, &on(146, Some("1. Tables"))),
+        off_board(1),
         rest(TASK, &on(147, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         Exchange {
             status: 403,
             ..patch(TASK, &json!({"message": "Forbidden"}))
         },
         rest(OTHER, &on(148, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(OTHER, &on(148, Some("1. Tables"))),
         rest(OTHER, &on(148, Some("1. Tables"))),
+        off_board(1),
         rest(SPEC, &on(146, Some("1. Tables"))),
+        off_board(1),
         rest(TASK, &on(147, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(TASK, &on(147, Some("1. Tables"))),
         rest(TASK, &on(147, Some("1. Tables"))),
+        off_board(1),
         rest(OTHER, &on(148, Some("1. Tables"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
@@ -428,7 +454,7 @@ async fn a_rerun_after_one_task_s_milestone_write_failed_sends_only_that_task_s_
         .set_as(2, &native(Some("1. Tables")), "1. Tables")
         .await?;
     tracked.follow(&issues, &issues[0], false, set).await??;
-    assert_eq!(sent(&served.await??)?, vec![json!({"milestone": 1}); 4]);
+    assert_eq!(writes(&served.await??)?, vec![json!({"milestone": 1}); 4]);
     Ok(())
 }
 
@@ -437,9 +463,11 @@ async fn a_sub_issue_in_another_repository_keeps_its_native_milestone()
 -> anyhow::Result<()> {
     let (base, served) = exchanges(vec![
         rest(TASK, &on(147, None)),
+        off_board(1),
         rest(MILESTONES, &held()),
         patch(TASK, &on(147, Some("1. Tables"))),
         rest(TASK, &on(147, Some("1. Tables"))),
+        off_board(1),
     ])
     .await?;
     let tracked = Tracked::new(&base)?;
@@ -458,7 +486,7 @@ async fn a_sub_issue_in_another_repository_keeps_its_native_milestone()
             Vec::from([milestoned("1. Tables")]),
         )
         .await??;
-    assert_eq!(sent(&served.await??)?, [json!({"milestone": 1})]);
+    assert_eq!(writes(&served.await??)?, [json!({"milestone": 1})]);
     Ok(())
 }
 
@@ -488,7 +516,7 @@ async fn milestone_close_closes_the_native_milestone() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?;
     assert_eq!(closing.milestone.state, State::Closed);
     assert_eq!(
-        sent(&served.await??)?,
+        writes(&served.await??)?,
         [json!({
             "title": "3. Owned playable slice", "state": "closed",
             "description": "", "due_on": "2026-12-01T00:00:00Z"
@@ -522,7 +550,7 @@ async fn milestone_new_opens_a_native_milestone() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?;
     assert_eq!(wrote.home_file, None);
     assert_eq!(
-        sent(&served.await??)?,
+        writes(&served.await??)?,
         [json!({
             "title": "4. Beta", "state": "open",
             "description": "Ship it", "due_on": "2027-01-15T00:00:00Z"

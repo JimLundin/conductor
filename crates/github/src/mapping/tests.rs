@@ -90,38 +90,42 @@ fn with_labels(input: &mut Record, labels: &[&str]) {
     input.native.labels = labels.iter().copied().map(String::from).collect();
 }
 
+fn on_board(input: &mut Record, held: &[(&str, &str)]) {
+    input.native.board = held
+        .iter()
+        .map(|(field, value)| (String::from(*field), String::from(*value)))
+        .collect();
+}
+
 #[test]
-fn managed_labels_follow_the_mapping_and_leave_ordinary_labels_alone()
+fn the_issue_type_and_the_board_hold_kind_stage_status_and_priority_and_every_label_is_ordinary()
 -> Result<(), String> {
     let mut input = record()?;
-    with_labels(
+    input.native.issue_type = Some(String::from("Spec"));
+    on_board(
         &mut input,
         &[
-            "Work/Kind/Spec",
-            "WORK/stage/build",
-            "work/status/ready",
-            "work/priority/high",
-            "bug",
+            ("Stage", "build"),
+            ("Status", "ready"),
+            ("Priority", "high"),
         ],
     );
+    with_labels(&mut input, &["bug", "needs-review"]);
     let observed = read(input, "")?;
     let (issue, _) = observed.editable()?;
     assert_eq!(issue.kind, "spec");
     assert_eq!(issue.stage.as_deref(), Some("build"));
     assert_eq!(issue.status, "ready");
     assert_eq!(issue.text("priority"), Some("high"));
-    assert_eq!(issue.texts("labels"), ["bug"]);
+    assert_eq!(issue.texts("labels"), ["bug", "needs-review"]);
     Ok(())
 }
 
 #[test]
-fn unknown_and_ambiguous_managed_labels_leave_the_issue_visible()
+fn a_board_status_off_the_project_s_board_leaves_the_issue_visible()
 -> Result<(), String> {
     let mut input = record()?;
-    with_labels(
-        &mut input,
-        &["Work/unknown/v", "work/priority/high", "work/priority/low"],
-    );
+    on_board(&mut input, &[("Status", "someday")]);
     let observed = read(input, "")?;
     let home::issue::IssueState::Invalid(problem) = observed.state else {
         return Err(String::from("invalid issue expected"));
@@ -138,13 +142,7 @@ fn unknown_and_ambiguous_managed_labels_leave_the_issue_visible()
         observed
             .findings
             .iter()
-            .any(|f| f.message.contains("Work/unknown/v"))
-    );
-    assert!(
-        observed
-            .findings
-            .iter()
-            .any(|f| f.message.contains("priority"))
+            .any(|f| f.message.contains("someday"))
     );
     Ok(())
 }
@@ -175,12 +173,12 @@ fn native_close_and_reopen_use_only_declared_defaults() -> Result<(), String> {
 fn explicit_status_requires_matching_open_state_but_native_reason_is_advisory()
 -> Result<(), String> {
     let mut input = record()?;
-    with_labels(&mut input, &["work/status/dropped"]);
+    on_board(&mut input, &[("Status", "dropped")]);
     let conflict = read(input.clone(), "")?;
     assert!(conflict.editable().is_err());
     assert!(conflict.findings.iter().any(|f| f.message.contains("open")));
     input.native.open = false;
-    input.native.reason = Some(String::from("completed"));
+    input.native.reason = Some(String::from("duplicate"));
     let observed = read(input, "")?;
     assert_eq!(observed.editable()?.0.status, "dropped");
     assert!(
@@ -188,7 +186,7 @@ fn explicit_status_requires_matching_open_state_but_native_reason_is_advisory()
             .findings
             .iter()
             .any(|f| f.severity == home::flow::Severity::Warn
-                && f.message.contains("completed"))
+                && f.message.contains("duplicate"))
     );
     Ok(())
 }
@@ -200,7 +198,7 @@ fn one_final_footer_supplies_typed_fields_and_relations_by_issue_id_outside_the_
     input.native.body = String::from(
         "## What\nAn example\n\n````text\n```project-data\nexample only\n```\n````\n\n## Checklist\n- [ ] inspect\n\n~~~project-data\nschema = 1\n[fields]\nbranch='decision-work'\nmethod='prototype'\n[relations]\nparent='712'\n~~~\n\n",
     );
-    with_labels(&mut input, &["work/kind/decision"]);
+    input.native.issue_type = Some(String::from("Decision"));
     let observed = read(input, "")?;
     let (issue, body) = observed.editable()?;
     assert_eq!(issue.branch, "decision-work");
@@ -327,7 +325,7 @@ fn a_human_notes_heading_cannot_supply_approval_or_native_comments()
 fn fingerprints_follow_observed_fields_and_ignore_label_order()
 -> Result<(), String> {
     let mut input = record()?;
-    with_labels(&mut input, &["bug", "work/priority/high"]);
+    with_labels(&mut input, &["bug", "needs-review"]);
     let original = read(input.clone(), "")?.revision;
     input.native.labels.reverse();
     assert_eq!(read(input.clone(), "")?.revision, original);
@@ -513,10 +511,10 @@ fn planned(
     writes(&flow, &config, native, mutations)
 }
 
-fn labelled(labels: &[&str]) -> Result<home::issue::NativeIssue, String> {
-    let mut native = record()?.native;
-    native.labels = labels.iter().copied().map(String::from).collect();
-    Ok(native)
+fn boarded(held: &[(&str, &str)]) -> Result<home::issue::NativeIssue, String> {
+    let mut input = record()?;
+    on_board(&mut input, held);
+    Ok(input.native)
 }
 
 fn moved(part: home::issue::Part, to: &str) -> home::flow::command::Mutation {
@@ -536,39 +534,54 @@ fn logged() -> home::flow::command::Mutation {
 }
 
 #[test]
-fn a_stage_move_adds_the_new_stage_label_then_removes_the_old_one_and_touches_nothing_else()
+fn a_stage_move_sets_the_board_s_stage_and_touches_nothing_else()
 -> Result<(), String> {
     use home::issue::IssueWrite;
-    let native = labelled(&["Customer report", "work/stage/shape"])?;
+    let native = boarded(&[("Stage", "shape")])?;
     assert_eq!(
         planned(
             &native,
             &[moved(home::issue::Part::Stage, "spec"), logged()]
         )?,
+        [IssueWrite::Board {
+            field: String::from("Stage"),
+            from: Some(String::from("shape")),
+            to: String::from("spec"),
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_move_to_a_terminal_status_closes_the_issue_as_completed_and_sets_the_board_s_status()
+-> Result<(), String> {
+    use home::issue::IssueWrite;
+    let native = boarded(&[("Status", "active")])?;
+    assert_eq!(
+        planned(&native, &[moved(home::issue::Part::Status, "done")])?,
         [
-            IssueWrite::AddLabel(String::from("work/stage/spec")),
-            IssueWrite::RemoveLabel(String::from("work/stage/shape")),
+            IssueWrite::Close {
+                reason: String::from("completed"),
+                was: None,
+            },
+            IssueWrite::Board {
+                field: String::from("Status"),
+                from: Some(String::from("active")),
+                to: String::from("done"),
+            },
         ]
     );
     Ok(())
 }
 
 #[test]
-fn a_move_to_a_terminal_status_swaps_its_label_and_closes_the_issue_as_completed()
--> Result<(), String> {
-    use home::issue::IssueWrite;
-    let native = labelled(&["work/status/active"])?;
-    assert_eq!(
-        planned(&native, &[moved(home::issue::Part::Status, "done")])?,
-        [
-            IssueWrite::AddLabel(String::from("work/status/done")),
-            IssueWrite::RemoveLabel(String::from("work/status/active")),
-            IssueWrite::Close {
-                reason: String::from("completed"),
-                was: None,
-            },
-        ]
-    );
+fn a_stage_off_the_flow_plans_no_write() -> Result<(), String> {
+    let native = boarded(&[("Stage", "shape")])?;
+    let refused =
+        planned(&native, &[moved(home::issue::Part::Stage, "someday")])
+            .err()
+            .ok_or("planned a stage the flow doesn't declare")?;
+    assert!(refused.contains("someday"), "{refused}");
     Ok(())
 }
 
@@ -641,7 +654,7 @@ fn a_relation_or_a_lone_note_plans_no_issue_write() -> Result<(), String> {
 }
 
 #[test]
-fn opening_an_issue_labels_its_kind_and_stage_and_marks_its_footer_with_the_operation()
+fn opening_an_issue_types_it_by_kind_settles_its_stage_on_the_board_and_marks_its_footer_with_the_operation()
 -> Result<(), String> {
     use home::flow::command::{Change, Mutation};
     use home::issue::{Entry, LogEvent, body::Body};
@@ -692,7 +705,16 @@ fn opening_an_issue_labels_its_kind_and_stage_and_marks_its_footer_with_the_oper
     };
     let create = opening(&flow, &config, &change, "ab/cd")?;
     assert_eq!(create.title, "Open me on GitHub");
-    assert_eq!(create.labels, ["work/kind/spec", "work/stage/shape"]);
+    assert_eq!(create.labels, Vec::<String>::new());
+    assert_eq!(create.issue_type.as_deref(), Some("spec"));
+    assert_eq!(
+        settling(&flow, &config, &change)?,
+        [home::issue::IssueWrite::Board {
+            field: String::from("Stage"),
+            from: None,
+            to: String::from("shape"),
+        }]
+    );
     assert_eq!(
         create.body,
         "## Problem\n\n```project-data\noperation = \"ab/cd\"\nschema = 1\n\n[fields]\nbranch = \"opened\"\n```\n"

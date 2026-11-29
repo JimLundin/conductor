@@ -46,7 +46,7 @@ fn an_added_status_gets_a_new_option_and_every_existing_option_keeps_its_id() {
         option("b2", "in-progress", "YELLOW", "active"),
         option("c3", "done", "GREEN", "terminal"),
     ];
-    let sync = synced(&statuses, &existing);
+    let sync = synced(&Wanted::statuses(&statuses), &existing);
     assert_eq!(
         sync.options,
         vec![
@@ -74,7 +74,7 @@ fn an_adopted_board_keeps_its_option_ids_under_the_statuses_new_names() {
         option("c447b4f3", "In progress", "YELLOW", "Assigned"),
         option("dddb676f", "In review", "PURPLE", "An open PR closes it"),
     ];
-    let sync = synced(&statuses, &existing);
+    let sync = synced(&Wanted::statuses(&statuses), &existing);
     assert_eq!(
         sync.options,
         vec![
@@ -91,7 +91,9 @@ fn an_adopted_board_keeps_its_option_ids_under_the_statuses_new_names() {
 fn a_board_in_line_with_its_statuses_needs_no_sync() {
     let statuses = [status("ready", Role::Startable, Colour::Blue)];
     let existing = [option("a1", "ready", "BLUE", "startable")];
-    assert!(!synced(&statuses, &existing).changes(&existing));
+    assert!(
+        !synced(&Wanted::statuses(&statuses), &existing).changes(&existing)
+    );
 }
 
 #[test]
@@ -102,7 +104,7 @@ fn a_status_without_a_colour_is_gray() {
         colour: None,
     }];
     assert_eq!(
-        synced(&statuses, &[]).options,
+        synced(&Wanted::statuses(&statuses), &[]).options,
         vec![new("open", "GRAY", "idle")]
     );
 }

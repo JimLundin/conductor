@@ -84,7 +84,6 @@ mod edits;
 mod fields;
 #[cfg(unix)]
 mod fleet;
-mod migration;
 mod milestones;
 mod opening;
 mod relations;
@@ -92,6 +91,13 @@ mod statuses;
 mod tracking;
 
 type Reply = (u16, &'static str);
+
+fn off_board(issues: usize) -> Exchange {
+    let nodes: Vec<serde_json::Value> = (0..issues)
+        .map(|_| serde_json::json!({"projectItems": {"nodes": []}}))
+        .collect();
+    board::graphql(&serde_json::json!({"data": {"nodes": nodes}}))
+}
 const META: &str = r#"{"id":7,"name":"work","full_name":"owner/work","url":"https://api.github.com/repos/owner/work","private":true,"default_branch":"main"}"#;
 
 async fn server(

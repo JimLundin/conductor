@@ -20,10 +20,9 @@ use crate::IssueNumber;
 use crate::access::{Repositories, Repository};
 use crate::configuration::Configuration;
 
-mod boarded;
 mod footer;
-mod labels;
 mod milestone;
+mod read;
 pub mod relate;
 mod relations;
 mod writes;
@@ -105,18 +104,9 @@ pub fn observe(
         subject: format!("{project}/{}", record.id),
         entries: Vec::new(),
     };
-    let mut labels =
-        labels::Labels::read(config, &record.native.labels, &mut findings);
-    if config.board {
-        boarded::overlay(flow, &record.native, &mut labels.managed);
-    }
-    let status = labels.status(&record.native, flow, config, &mut findings);
-    let kind = labels
-        .managed
-        .get(home::issue::KIND)
-        .unwrap_or(&flow.default_kind)
-        .clone();
-    let stage = labels.managed.get(home::issue::STAGE).cloned();
+    let status = read::status(&record.native, flow, config, &mut findings);
+    let kind = read::kind(flow, &record.native);
+    let stage = read::stage(&record.native);
     let (human, metadata) = footer::read(
         &record.native.body,
         flow,
@@ -125,13 +115,13 @@ pub fn observe(
         project,
         &mut findings,
     );
-    let fields = labels.fields(
+    let fields = read::fields(
+        &record.native,
         flow,
         &kind,
         config,
         record.created,
         metadata.fields,
-        &mut findings,
     );
     let relations = relations::Relations::read(
         flow,

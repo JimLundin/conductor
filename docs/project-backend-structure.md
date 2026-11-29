@@ -179,9 +179,9 @@ the structure does not promise that a GitHub UI edit cannot race a write.
 
 GitHub's native relations and fields are used where they fit. The mapping
 for additional flow fields and relations is private to the GitHub adapter.
-The contract specifies managed labels, one typed body footer and a
-declared authoritative source for each relation. GitHub's limits do not
-change the domain model.
+The contract specifies the board's fields, native issue types, one typed
+body footer and a declared authoritative source for each relation.
+GitHub's limits do not change the domain model.
 
 ## Moving the current code
 

@@ -105,26 +105,6 @@ pub fn board(root: &Path, project: &str, data: Option<&str>) -> (String, u8) {
     })
 }
 
-pub fn migrate_labels(
-    root: &Path,
-    migration: home::backend::Migration<'_>,
-) -> (String, u8) {
-    run(async {
-        let host_data = project_runtime::data_dir_or_default(
-            migration.data.map(std::path::PathBuf::from),
-        )
-        .map_err(|err| err.to_string())?;
-        github_api::migrate_labels(
-            root,
-            migration.project,
-            &host_data,
-            fleet_store::project_credential,
-            migration.dry_run,
-        )
-        .await
-    })
-}
-
 pub fn run(
     task: impl Future<Output = Result<(String, u8), String>>,
 ) -> (String, u8) {
@@ -142,10 +122,6 @@ pub fn answer(root: &Path, args: &[String]) -> Option<(String, u8)> {
         .or_else(|| {
             home::backend::board_requested(args)
                 .map(|(project, data)| board(root, project, data))
-        })
-        .or_else(|| {
-            home::backend::migration_requested(args)
-                .map(|migration| migrate_labels(root, migration))
         })
         .or_else(|| {
             home::backend::access_requested(args)
@@ -222,7 +198,7 @@ mod tests {
     fn a_configured_tracker_reports_its_missing_credential()
     -> Result<(), String> {
         let loaded = configuration(
-            "[backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\n",
+            "[backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\nboard = \"PVT_issues\"\n",
         );
         let report = describe(
             std::path::Path::new("."),

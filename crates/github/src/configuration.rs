@@ -1,6 +1,5 @@
 use alloc::format;
 use alloc::{
-    collections::BTreeMap,
     string::{String, ToString},
     vec::Vec,
 };
@@ -20,18 +19,16 @@ pub struct Defaults {
     pub closed: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldSource {
-    ManagedLabels { values: BTreeMap<String, String> },
+    Board,
     CreationTime,
     OrdinaryLabels,
     Metadata,
     Milestone,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldMapping {
     pub name: String,
     pub source: FieldSource,
@@ -40,26 +37,14 @@ pub struct FieldMapping {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Configuration {
     pub project: ProjectId,
-    pub namespace: String,
     pub defaults: Defaults,
     pub fields: Vec<FieldMapping>,
-    pub board: bool,
-}
-
-impl Configuration {
-    #[must_use]
-    pub const fn on_board(mut self, board: bool) -> Self {
-        self.board = board;
-        self
-    }
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct File {
-    namespace: Option<String>,
     defaults: Option<Defaults>,
-    fields: Vec<FieldMapping>,
 }
 
 pub fn load(
@@ -108,8 +93,7 @@ pub fn selected<'a>(
         .filter(|selection| selection.adapter == crate::ADAPTER)
         .map(|selection| {
             let flow = configuration.flow()?;
-            let mapping = load(&selection.options, flow, project.id)?
-                .on_board(selection.board.is_some());
+            let mapping = load(&selection.options, flow, project.id)?;
             Ok::<_, String>(TrackerMapping {
                 selection,
                 flow,

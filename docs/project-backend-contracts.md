@@ -106,47 +106,39 @@ findings. The app shows those findings beside the issue.
 ## GitHub mapping
 
 Each configured field has one authoritative source. The
-configuration declares defaults and label mappings against the loaded
-flow. It rejects duplicate mappings and undeclared values before writes.
-The default managed-label namespace is `work/`; projects can select a
-different unused namespace. No project brand appears in the format.
+configuration declares the defaults for native open, completed and
+not-planned state against the loaded flow, and rejects a default whose
+status has the wrong role. Every GitHub tracker names its board in
+`home.toml`; one without a `board` fails `home check`, which names
+`home project board <project>`.
 
 | Domain value | Authoritative GitHub representation |
 |---|---|
 | Title | Native title. |
 | Body, sections and checklist | Human issue body, including the existing `## Checklist` convention, outside the adapter footer. |
 | Creation time | Native `created_at`, assigned to the field with the flow's created role. |
-| Kind | One mapped label, such as `work/kind/task`; without one, the flow's default kind. |
-| Stage | One mapped label, such as `work/stage/build`; no label means no stage. |
-| Status | One mapped label, such as `work/status/in-progress`; without one, the configured default for native open, completed or not-planned state. |
-| Priority | One mapped label, such as `work/priority/high`; without one, the flow's declared default. |
-| Ordinary labels | Native labels outside the reserved namespace, assigned by the flow's labels role. |
+| Kind | The native issue type of the same name, ignoring case; without one, the flow's default kind. |
+| Stage | The board's Stage field; no value means no stage. |
+| Status | The board's Status field; without one, the configured default for native open, completed or not-planned state. |
+| Priority | The board's Priority field; without one, the flow's declared default. |
+| Ordinary labels | Every native label, assigned by the flow's labels role. |
 | Other typed fields, including branch | One typed TOML footer in the issue body. |
 | Notes | Native comments, with provider comment identity, author and creation time. |
 | Relations | Native sub-issues and dependencies, and footer entries, as described below. |
 
-Do not use preview issue status or native issue types in the first adapter.
-The explicit label map can represent the flow without depending on those
-APIs. Unknown reserved labels, multiple values for one field, bad metadata,
-or an inconsistent native state produce visible mapping findings.
+A board Status that isn't on the project's board, bad metadata, or an
+inconsistent native state produce visible mapping findings.
 
 A flow status with a terminal role projects to closed/completed; a dropped
-role projects to closed/not-planned; other roles project to open. When a
-status label exists, it remains authoritative and the native open/closed
-state must agree. Closing or reopening a labelled issue in GitHub without changing
-its status label therefore produces a conflict to resolve, not a guessed
-flow transition. Without a status label, ordinary GitHub create, close and
+role projects to closed/not-planned; other roles project to open. The
+board's Status stays authoritative within the role the native state gives:
+a closed issue whose Status holds the other closed role reads as the
+first status of the role its close reason names, and an open issue whose
+Status is terminal or dropped is a conflict to resolve, not a guessed
+flow transition. Without a Status, ordinary GitHub create, close and
 reopen use the configured defaults. Missing `state_reason` has an explicit
-configured closed default; unsupported reasons without a label produce a
-finding.
-
-With an explicit status label, native state reason is advisory. Send the
-corresponding reason when closing an open issue. GitHub can ignore a reason
-update when state does not change. A terminal-to-dropped move on an already
-closed issue therefore changes the authoritative label and reports a stale
-native reason as a warning. It does not reopen and close the issue just to
-change that projection. This distinction preserves the flow's status
-changes without claiming unsupported GitHub behavior.
+configured closed default; unsupported reasons without a Status produce a
+finding, and beside a Status they read as a warning.
 
 The adapter uses add/remove-label endpoints for labels it owns. It does
 not replace unrelated human labels. A label transition can take several

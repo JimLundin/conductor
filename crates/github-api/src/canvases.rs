@@ -33,6 +33,7 @@ pub struct Github {
     repositories: Repositories,
     flow: Flow,
     mapping: Configuration,
+    board: String,
     credentials: HostCredentials,
     endpoint: String,
 }
@@ -45,23 +46,19 @@ impl Github {
     }
 
     fn tracker(&self) -> Result<Tracker, ReadFailure> {
-        let tracker = self.client().map_err(crate::read_failure)?.tracker(
+        let issues = self.client().map_err(crate::read_failure)?;
+        let boards = self
+            .credentials
+            .connect_board_at(&issues.repository, &self.endpoint)
+            .map_err(crate::read_failure)?;
+        Ok(issues.tracker(
             self.flow.clone(),
             self.mapping.clone(),
             self.ids.clone(),
             self.repositories.clone(),
-        );
-        let Some(board) = &self.selection.board else {
-            return Ok(tracker);
-        };
-        let repository =
-            github::access::Repository::parse(&self.selection.resource)
-                .map_err(crate::read_failure)?;
-        let client = self
-            .credentials
-            .connect_board_at(&repository, &self.endpoint)
-            .map_err(crate::read_failure)?;
-        Ok(tracker.on_board(client, board.clone()))
+            boards,
+            self.board.clone(),
+        ))
     }
 }
 
@@ -111,12 +108,19 @@ pub fn connect_with(
     let tracker = selected(home, &project.name)?
         .tracker
         .ok_or_else(|| String::from("its adapter isn't GitHub"))?;
+    let board = tracker.selection.board.clone().ok_or_else(|| {
+        format!(
+            "it has no board; `home project board {}` makes one",
+            project.name
+        )
+    })?;
     let github = Arc::new(Github {
         selection: tracker.selection.clone(),
         ids: home.ids().clone(),
         repositories: Repositories::of(home.projects()),
         flow: tracker.flow.clone(),
         mapping: tracker.mapping,
+        board,
         credentials,
         endpoint: String::from(endpoint),
     });
@@ -142,6 +146,7 @@ impl Canvases {
         project: ProjectId,
         backends: Backends,
         flow: Flow,
+        credentials: HostCredentials,
         endpoint: &str,
     ) -> Result<Self, String> {
         let selection = backends
@@ -149,6 +154,10 @@ impl Canvases {
             .clone()
             .ok_or_else(|| String::from("the project has no tracker"))?;
         let mapping = github::configuration::load("", &flow, project)?;
+        let board = selection
+            .board
+            .clone()
+            .ok_or_else(|| String::from("the project has no board"))?;
         Ok(Self {
             data: data.to_path_buf(),
             project,
@@ -159,7 +168,8 @@ impl Canvases {
                 repositories: Repositories::default(),
                 flow,
                 mapping,
-                credentials: HostCredentials::new(data),
+                board,
+                credentials,
                 endpoint: String::from(endpoint),
             }),
         })

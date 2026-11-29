@@ -85,7 +85,7 @@ fn configured_issue_reads_report_cache_coverage_and_opening_an_issue_there_needs
     fs::write(
         catalog,
         format!(
-            "{FLOW}\n{local}[projects.{FOLDER}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\n"
+            "{FLOW}\n{local}[projects.{FOLDER}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\nboard = \"PVT_issues\"\n"
         ),
     )?;
     let rejected = cli(&["issue", "new", "sample", "bug", "Report"])?;

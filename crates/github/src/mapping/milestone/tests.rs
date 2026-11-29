@@ -194,10 +194,17 @@ fn a_new_spec_with_a_milestone_settles_onto_the_native_milestone()
     };
     assert_eq!(
         settling(&flow, &mapping(&flow)?, &change)?,
-        [IssueWrite::Milestone {
-            from: None,
-            to: Some(String::from("Beta")),
-        }]
+        [
+            IssueWrite::Board {
+                field: String::from("Stage"),
+                from: None,
+                to: String::from("shape"),
+            },
+            IssueWrite::Milestone {
+                from: None,
+                to: Some(String::from("Beta")),
+            },
+        ]
     );
     Ok(())
 }

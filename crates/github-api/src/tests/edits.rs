@@ -1,8 +1,8 @@
 use super::tracking::{issue, lookup, reply, tracker};
-use super::{Exchange, exchanges};
+use super::{Exchange, exchanges, off_board};
 use home::backend::{Backends, Capability, CredentialState};
 use home::flow::command::Mutation;
-use home::issue::{Entry, LogEvent, NativeIssue, Part};
+use home::issue::{Datum, Entry, LogEvent, NativeIssue, Part};
 use home::operations::{Handle, Refusal};
 use project_runtime::operations::{Error, Operations};
 use project_runtime::{IssueEdit, Registration, Registry, WriteError};
@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 const ISSUE: &str = "/repos/owner/work/issues/146";
 const LABELS: &str = "/repos/owner/work/issues/146/labels";
-const SHAPE: &str = "/repos/owner/work/issues/146/labels/work%2Fstage%2Fshape";
 const FOOTER: &str =
     "```project-data\nschema = 1\n\n[fields]\nbranch = \"kept\"\n```\n";
 
@@ -70,6 +69,16 @@ fn move_to(stage: &str) -> Vec<Mutation> {
             text: String::from("moved"),
         }),
     ])
+}
+
+fn label_with(added: &str) -> Vec<Mutation> {
+    Vec::from([Mutation::Set {
+        field: String::from("labels"),
+        value: Datum::Texts(Vec::from([
+            String::from("bug"),
+            String::from(added),
+        ])),
+    }])
 }
 
 pub(super) struct Editor {
@@ -141,72 +150,38 @@ fn bodies(received: &[hyper::body::Bytes]) -> Vec<Value> {
     received
         .iter()
         .filter(|body| !body.is_empty())
-        .filter_map(|body| serde_json::from_slice(body).ok())
+        .filter_map(|body| serde_json::from_slice::<Value>(body).ok())
+        .filter(|body| {
+            !body["query"]
+                .as_str()
+                .is_some_and(|query| query.starts_with("query"))
+        })
         .collect()
-}
-
-#[tokio::test]
-async fn a_stage_move_swaps_the_stage_label_and_sends_nothing_else()
--> anyhow::Result<()> {
-    let before = ["work/stage/shape"];
-    let (base, served) = exchanges(vec![
-        reply(ISSUE, 200, &observed(&before, "Words")),
-        sent(
-            "POST",
-            LABELS,
-            &json!([label("work/stage/shape"), label("work/stage/spec")]),
-        ),
-        reply(
-            ISSUE,
-            200,
-            &observed(&["work/stage/shape", "work/stage/spec"], "Words"),
-        ),
-        sent("DELETE", SHAPE, &json!([label("work/stage/spec")])),
-        reply(ISSUE, 200, &observed(&["work/stage/spec"], "Words")),
-    ])
-    .await?;
-    let editor = Editor::new(&base)?;
-    let handle = editor.operations.handle()?;
-    let written = editor
-        .edit(handle, &native(&before, "Words"), move_to("spec"))
-        .await?;
-    assert_eq!(written.labels, ["work/stage/spec"]);
-    assert_eq!(
-        bodies(&served.await??),
-        [json!({"labels": ["work/stage/spec"]})]
-    );
-    Ok(())
 }
 
 #[tokio::test]
 async fn a_label_write_whose_reply_is_lost_is_found_applied_on_retry_and_sent_once()
 -> anyhow::Result<()> {
-    let before = ["work/stage/shape"];
+    let before = ["bug"];
+    let after = ["bug", "triage"];
     let (base, served) = exchanges(vec![
         reply(ISSUE, 200, &observed(&before, "Words")),
+        off_board(1),
         lost("POST", LABELS),
-        reply(
-            ISSUE,
-            200,
-            &observed(&["work/stage/shape", "work/stage/spec"], "Words"),
-        ),
-        sent("DELETE", SHAPE, &json!([label("work/stage/spec")])),
-        reply(ISSUE, 200, &observed(&["work/stage/spec"], "Words")),
+        reply(ISSUE, 200, &observed(&after, "Words")),
+        off_board(1),
     ])
     .await?;
     let editor = Editor::new(&base)?;
     let handle = editor.operations.handle()?;
     let seen = native(&before, "Words");
     assert!(matches!(
-        editor.edit(handle, &seen, move_to("spec")).await,
+        editor.edit(handle, &seen, label_with("triage")).await,
         Err(WriteError::Unsettled(unknown)) if unknown == handle
     ));
-    let written = editor.edit(handle, &seen, move_to("spec")).await?;
-    assert_eq!(written.labels, ["work/stage/spec"]);
-    assert_eq!(
-        bodies(&served.await??),
-        [json!({"labels": ["work/stage/spec"]})]
-    );
+    let written = editor.edit(handle, &seen, label_with("triage")).await?;
+    assert_eq!(written.labels, after);
+    assert_eq!(bodies(&served.await??), [json!({"labels": ["triage"]})]);
     Ok(())
 }
 
@@ -216,8 +191,10 @@ async fn a_body_edit_keeps_the_project_data_footer() -> anyhow::Result<()> {
     let new = format!("New words\n\n{FOOTER}");
     let (base, served) = exchanges(vec![
         reply(ISSUE, 200, &observed(&[], &old)),
+        off_board(1),
         sent("PATCH", ISSUE, &observed(&[], &new)),
         reply(ISSUE, 200, &observed(&[], &new)),
+        off_board(1),
     ])
     .await?;
     let editor = Editor::new(&base)?;
@@ -236,21 +213,20 @@ async fn a_body_edit_keeps_the_project_data_footer() -> anyhow::Result<()> {
 #[tokio::test]
 async fn an_issue_changed_since_it_was_read_is_refused_before_any_write()
 -> anyhow::Result<()> {
-    let (base, served) = exchanges(vec![reply(
-        ISSUE,
-        200,
-        &observed(&["work/stage/shape", "Edited by a person"], "Words"),
-    )])
+    let (base, served) = exchanges(vec![
+        reply(
+            ISSUE,
+            200,
+            &observed(&["bug", "Edited by a person"], "Words"),
+        ),
+        off_board(1),
+    ])
     .await?;
     let editor = Editor::new(&base)?;
     let handle = editor.operations.handle()?;
     assert!(matches!(
         editor
-            .edit(
-                handle,
-                &native(&["work/stage/shape"], "Words"),
-                move_to("spec")
-            )
+            .edit(handle, &native(&["bug"], "Words"), move_to("spec"))
             .await,
         Err(WriteError::Operation(Error::Refused(Refusal::Conflict)))
     ));
@@ -269,7 +245,9 @@ async fn setting_parent_through_an_issue_edit_adds_a_sub_issue_and_leaves_the_bo
     adopted["parent_issue_url"] = json!("{api}/repos/owner/work/issues/140");
     let (base, served) = exchanges(vec![
         reply(ISSUE, 200, &observed(&[], "Words")),
+        off_board(1),
         reply(ISSUE, 200, &observed(&[], "Words")),
+        off_board(1),
         reply("/repos/owner/work/issues/140", 200, &parent),
         reply(
             "/repos/owner/work/issues/146/sub_issues?per_page=100",
@@ -281,7 +259,9 @@ async fn setting_parent_through_an_issue_edit_adds_a_sub_issue_and_leaves_the_bo
             ..sent("POST", "/repos/owner/work/issues/140/sub_issues", &parent)
         },
         reply(ISSUE, 200, &adopted),
+        off_board(1),
         reply(ISSUE, 200, &adopted),
+        off_board(1),
     ])
     .await?;
     let editor = Editor::new(&base)?;

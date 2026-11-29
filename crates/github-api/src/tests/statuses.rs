@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use github::access::Repository;
 use home::flow::command::Mutation;
 use home::issue::{Entry, IssueState, LogEvent, NativeIssue, Part};
 use project_runtime::IssueTracker as _;
@@ -8,25 +7,12 @@ use serde_json::{Value, json};
 
 use super::comments::comment;
 use super::edits::Editor;
-use super::tracking::{issue, lookup, reply, tracker};
+use super::tracking::{BOARD, issue, lookup, reply, tracker};
 use super::{Exchange, exchanges};
-use crate::{Client, Tracker, credential::Source};
 
 const ISSUE: &str = "/repos/owner/work/issues/146";
 const COMMENTS: &str =
     "/repos/owner/work/issues/146/comments?per_page=100&page=1";
-const BOARD: &str = "PVT_work";
-
-fn on_board(base: &str) -> anyhow::Result<Tracker> {
-    let boards = Client::new(
-        Repository::parse("owner/work")?,
-        &Source::Classic {
-            token: "boards-fixture".into(),
-        },
-        base,
-    )?;
-    Ok(tracker(base)?.on_board(boards, String::from(BOARD)))
-}
 
 fn graphql(reply: &Value) -> Exchange {
     Exchange {
@@ -147,7 +133,7 @@ async fn a_move_to_the_terminal_status_closes_the_issue_as_completed_and_sets_it
         held(Some("Done")),
     ])
     .await?;
-    let editor = Editor::with(on_board(&base)?)?;
+    let editor = Editor::with(tracker(&base)?)?;
     let handle = editor.operations.handle()?;
     let written = editor
         .edit(handle, &seen(Some("active")), move_to("done"))
@@ -180,13 +166,13 @@ async fn a_move_to_the_dropped_status_closes_the_issue_as_not_planned_and_adds_i
         reply(ISSUE, 200, &state(Some("not_planned"))),
         held(None),
         found(None),
-        graphql(&json!({"data": {"addProjectV2ItemById": {"item": {"id": "PVTI_new"}}}})),
+        graphql(&json!({"data": {"i0": {"item": {"id": "PVTI_new"}}}})),
         set(),
         reply(ISSUE, 200, &state(Some("not_planned"))),
         held(Some("dropped")),
     ])
     .await?;
-    let editor = Editor::with(on_board(&base)?)?;
+    let editor = Editor::with(tracker(&base)?)?;
     let handle = editor.operations.handle()?;
     editor.edit(handle, &seen(None), move_to("dropped")).await?;
     let bodies = sent(&served.await??);
@@ -198,7 +184,7 @@ async fn a_move_to_the_dropped_status_closes_the_issue_as_not_planned_and_adds_i
     assert_eq!(
         variables(&bodies),
         [
-            json!({"board": BOARD, "content": "I_test"}),
+            json!({"board": BOARD, "c0": "I_test"}),
             json!({"board": BOARD, "item": "PVTI_new", "field": "PVTSSF_status", "option": "o6"}),
         ]
     );
@@ -219,7 +205,7 @@ async fn an_issue_githubs_workflow_moved_to_done_on_close_reads_as_done_with_the
         ),
     ])
     .await?;
-    let observed = on_board(&base)?.read(lookup("146")?).await?;
+    let observed = tracker(&base)?.read(lookup("146")?).await?;
     served.await??;
     let IssueState::Valid { issue, .. } = observed.state else {
         return Err(anyhow::anyhow!("unreadable: {:?}", observed.findings));
@@ -249,7 +235,7 @@ async fn an_issue_closed_as_not_planned_whose_board_status_reads_done_reads_as_t
         reply(COMMENTS, 200, &json!([])),
     ])
     .await?;
-    let observed = on_board(&base)?.read(lookup("146")?).await?;
+    let observed = tracker(&base)?.read(lookup("146")?).await?;
     served.await??;
     let IssueState::Valid { issue, .. } = observed.state else {
         return Err(anyhow::anyhow!("unreadable: {:?}", observed.findings));

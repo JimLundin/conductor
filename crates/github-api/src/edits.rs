@@ -146,15 +146,11 @@ impl Tracker {
         field: &str,
         to: &str,
     ) -> Result<(), SendFailure> {
-        let board = self
-            .board
-            .as_ref()
-            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?;
         let number = issue
             .id
             .tracked::<github::IssueNumber>()
             .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?
             .get();
-        board.set(number, field, to).await
+        self.board.set(number, field, to).await
     }
 }
