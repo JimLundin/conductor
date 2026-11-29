@@ -233,6 +233,23 @@ adds the repository's open issues to the board, since GitHub's auto-add
 workflow skips issues that already exist. Run it again after changing the
 project's statuses in `home.toml`.
 
+A project whose tracker names a board keeps each issue's status in the
+board's Status field, read and written with the board credential.
+`home issue move` to a status closes or reopens the issue first, as the
+status's role says: terminal closes it as completed, dropped as not
+planned, and any other role leaves it open. Then it sets the issue's
+Status, adding the issue to the board when it isn't an item yet. An issue
+with no Status on the board reads as the status its open or closed state
+gives. When the Status isn't where the issue's log last moved it, GitHub
+moved it, for instance through Item closed or Item reopened. Reading the
+issue then ends its log with that move, signed `github`, and checks the
+move against the flow's rules like any other move. The line isn't stored:
+the next `home` move logs its own line, starting from the Status GitHub
+set. A project with no board keeps its status in a `work/status/` label
+until the label migration moves it onto its board. A status label left on
+an issue of a project with a board reads as a warning, and the next status
+move removes it.
+
 The API can't turn a board's workflows on. `home project access` names
 each of Auto-add to project and Item reopened that is off, with the
 board's URL; turn them on there under Workflows, and point Item reopened at

@@ -21,6 +21,7 @@ fn record() -> Result<Record, String> {
             ),
             open: true,
             reason: None,
+            board: BTreeMap::new(),
             labels: Vec::from([String::from("Customer report")]),
         },
         parent: None,

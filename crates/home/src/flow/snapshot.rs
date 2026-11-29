@@ -422,12 +422,13 @@ fn observed(
             })
             .collect();
         if let Some(issue) = observation.issue() {
-            let standing = super::eval::Move {
-                from: Some(issue),
+            let before = issue.moved_by_tracker();
+            let moving = super::eval::Move {
+                from: Some(before.as_ref().unwrap_or(issue)),
                 to: Some(issue),
             };
             let findings =
-                super::check::of_issue(flow, &all, issue, standing, &subject);
+                super::check::of_issue(flow, &all, issue, moving, &subject);
             observation.flow_findings.extend(findings);
         }
     }

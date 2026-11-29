@@ -12,6 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::client::classify;
 use crate::{Client, FleetResolver, HostCredentials};
 
+mod items;
+
+pub use github::board::Held;
+pub use items::Items;
+
 const ADDED_PER_REQUEST: usize = 50;
 
 const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { url field(name: \"Status\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } workflows(first: 50) { nodes { name enabled } } } } }";

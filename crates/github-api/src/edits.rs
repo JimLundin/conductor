@@ -47,7 +47,11 @@ impl Tracker {
                     found.url.as_str(),
                     found.number,
                 )?;
-                Ok(native(found, returned.state_reason))
+                let board = self.held_by(&found.node_id).await?.values;
+                Ok(NativeIssue {
+                    board,
+                    ..native(found, returned.state_reason)
+                })
             }
         }
     }
@@ -57,9 +61,11 @@ impl Tracker {
         issue: Lookup,
         write: IssueWrite,
     ) -> Result<(), SendFailure> {
-        let route = Address::of(&issue.id)
-            .map_err(SendFailure::Rejected)?
-            .route(&self.client.repository);
+        let address = Address::of(&issue.id).map_err(SendFailure::Rejected)?;
+        if let IssueWrite::Board { field, to, .. } = &write {
+            return self.set_on_board(&issue, field, to).await;
+        }
+        let route = address.route(&self.client.repository);
         let reader = &self.client.reader;
         let sent: Result<IgnoredAny, octocrab::Error> = match &write {
             IssueWrite::AddLabel(name) => {
@@ -96,7 +102,26 @@ impl Tracker {
                 };
                 reader.patch(route, Some(&state)).await
             }
+            IssueWrite::Board { .. } => return Err(SendFailure::Invalid),
         };
         sent.map(drop).map_err(unsent)
+    }
+
+    async fn set_on_board(
+        &self,
+        issue: &Lookup,
+        field: &str,
+        to: &str,
+    ) -> Result<(), SendFailure> {
+        let board = self
+            .board
+            .as_ref()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?;
+        let number = issue
+            .id
+            .tracked::<github::IssueNumber>()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?
+            .get();
+        board.set(number, field, to).await
     }
 }

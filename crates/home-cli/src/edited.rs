@@ -251,7 +251,7 @@ impl Github {
                 body: comment.body,
             })
             .collect();
-        github::mapping::logged(&mut observed, posted);
+        github::mapping::logged(&mut observed, posted, &self.flow, None);
         Ok(observed)
     }
 
@@ -291,6 +291,7 @@ impl Github {
                 labels: create.labels,
                 open: true,
                 reason: None,
+                board: BTreeMap::new(),
             },
         )?;
         github::ISSUER.read(&id).ok_or_else(|| String::from("id"))
@@ -312,6 +313,9 @@ fn applied(mut issue: NativeIssue, write: &IssueWrite) -> NativeIssue {
         IssueWrite::Reopen { .. } => {
             issue.open = true;
             issue.reason = Some(String::from("reopened"));
+        }
+        IssueWrite::Board { field, to, .. } => {
+            issue.board.insert(field.clone(), to.clone());
         }
     }
     issue
@@ -590,6 +594,7 @@ impl Home {
                 labels: labels.iter().copied().map(String::from).collect(),
                 open: true,
                 reason: None,
+                board: BTreeMap::new(),
             },
         )?;
         Ok(Self { root })
@@ -882,6 +887,7 @@ fn issue_set_parent_on_a_github_issue_makes_it_a_sub_issue_and_writes_no_footer(
             labels: Vec::from([String::from("work/kind/spec")]),
             open: true,
             reason: None,
+            board: BTreeMap::new(),
         },
     )?;
     let (said, code) =
@@ -940,6 +946,7 @@ fn spec(data: &Path, id: &str) -> Result<(), String> {
             labels: Vec::from([String::from("work/kind/spec")]),
             open: true,
             reason: None,
+            board: BTreeMap::new(),
         },
     )
 }
@@ -1026,6 +1033,7 @@ fn a_create_whose_request_never_reached_github_is_sent_again_once_a_newer_issue_
             labels: Vec::new(),
             open: true,
             reason: None,
+            board: BTreeMap::new(),
         },
     )?;
     home.requests();

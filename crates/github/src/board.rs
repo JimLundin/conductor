@@ -1,4 +1,5 @@
 use alloc::{
+    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec::Vec,
@@ -7,6 +8,10 @@ use home::flow::{Colour, Status};
 use serde::{Deserialize, Serialize};
 
 use crate::access::{AccessError, Repository};
+
+pub const STATUS: &str = "Status";
+
+pub const ACTOR: &str = "github";
 
 pub const AUTO_ADD: &str = "Auto-add to project";
 
@@ -73,6 +78,60 @@ pub fn synced(statuses: &[Status], existing: &[StatusOption]) -> Sync {
             .map(|option| option.name.clone())
             .collect(),
     }
+}
+
+#[must_use]
+pub fn status_named<'a>(
+    statuses: &'a [Status],
+    option: &str,
+) -> Option<&'a Status> {
+    statuses.iter().find(|status| same(option, &status.name))
+}
+
+#[must_use]
+pub fn option_for<'a>(
+    options: &'a [StatusOption],
+    status: &str,
+) -> Option<&'a StatusOption> {
+    options.iter().find(|option| same(&option.name, status))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FieldValue {
+    pub name: Option<String>,
+    #[serde(rename = "updatedAt")]
+    pub updated: Option<String>,
+    pub field: Option<FieldName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FieldName {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    pub values: BTreeMap<String, String>,
+    pub status_set: Option<String>,
+}
+
+#[must_use]
+pub fn held(statuses: &[Status], values: Vec<FieldValue>) -> Held {
+    let mut held = Held::default();
+    for value in values {
+        let (Some(option), Some(field)) = (value.name, value.field) else {
+            continue;
+        };
+        let read = if field.name == STATUS {
+            held.status_set = value.updated;
+            status_named(statuses, &option)
+                .map_or(option, |status| status.name.clone())
+        } else {
+            option
+        };
+        held.values.insert(field.name, read);
+    }
+    held
 }
 
 fn same(option: &str, status: &str) -> bool {

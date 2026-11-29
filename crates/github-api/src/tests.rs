@@ -85,6 +85,7 @@ mod edits;
 mod fleet;
 mod opening;
 mod relations;
+mod statuses;
 mod tracking;
 
 type Reply = (u16, &'static str);

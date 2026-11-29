@@ -39,7 +39,7 @@ pub struct Github {
 
 impl Github {
     fn tracker(&self) -> Result<Tracker, ReadFailure> {
-        Ok(self
+        let tracker = self
             .credentials
             .connect_at(&self.selection, &self.endpoint)
             .map_err(crate::read_failure)?
@@ -48,7 +48,18 @@ impl Github {
                 self.mapping.clone(),
                 self.ids.clone(),
                 self.repositories.clone(),
-            ))
+            );
+        let Some(board) = &self.selection.board else {
+            return Ok(tracker);
+        };
+        let repository =
+            github::access::Repository::parse(&self.selection.resource)
+                .map_err(crate::read_failure)?;
+        let client = self
+            .credentials
+            .connect_board_at(&repository, &self.endpoint)
+            .map_err(crate::read_failure)?;
+        Ok(tracker.on_board(client, board.clone()))
     }
 }
 

@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -11,6 +12,8 @@ pub struct NativeIssue {
     pub labels: Vec<String>,
     pub open: bool,
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub board: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,10 +39,26 @@ pub struct Openings {
 pub enum IssueWrite {
     AddLabel(String),
     RemoveLabel(String),
-    Title { from: String, to: String },
-    Body { from: String, to: String },
-    Close { reason: String, was: Option<String> },
-    Reopen { was: Option<String> },
+    Title {
+        from: String,
+        to: String,
+    },
+    Body {
+        from: String,
+        to: String,
+    },
+    Close {
+        reason: String,
+        was: Option<String>,
+    },
+    Reopen {
+        was: Option<String>,
+    },
+    Board {
+        field: String,
+        from: Option<String>,
+        to: String,
+    },
 }
 
 impl NativeIssue {
@@ -60,6 +79,10 @@ impl NativeIssue {
         labels.sort_unstable();
         for label in labels {
             field(&mut hash, label);
+        }
+        for (name, value) in &self.board {
+            field(&mut hash, name);
+            field(&mut hash, value);
         }
         data_encoding::HEXLOWER.encode(&hash.finalize())
     }
@@ -84,6 +107,9 @@ impl IssueWrite {
             Self::Body { to, .. } => issue.body == *to,
             Self::Close { .. } => !issue.open,
             Self::Reopen { .. } => issue.open,
+            Self::Board { field, to, .. } => {
+                issue.board.get(field).is_some_and(|value| value == to)
+            }
         }
     }
 
@@ -105,6 +131,14 @@ impl IssueWrite {
                 before.open = false;
                 before.reason.clone_from(was);
             }
+            Self::Board { field, from, .. } => match from {
+                Some(value) => {
+                    before.board.insert(field.clone(), value.clone());
+                }
+                None => {
+                    before.board.remove(field);
+                }
+            },
         }
         before
     }
