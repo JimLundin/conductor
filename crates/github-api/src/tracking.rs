@@ -24,17 +24,18 @@ use project_runtime::{
     IssueCompletion, IssueTracker, RelationCompletion, SendCompletion,
 };
 
+use crate::board::{Held, Items};
 use crate::{Client, client::classify, read_failure};
 
 const BLOCKER_READS: usize = 8;
 
 pub struct Tracker {
     pub(crate) client: Client,
-    pub(crate) board: Option<Board>,
     pub(crate) flow: Flow,
     config: Configuration,
     pub(crate) ids: Ids,
     pub(crate) repositories: Repositories,
+    pub(crate) board: Option<Items>,
 }
 
 impl Client {
@@ -48,46 +49,40 @@ impl Client {
     ) -> Tracker {
         Tracker {
             client: self,
-            board: None,
             flow,
             config,
             ids,
             repositories,
+            board: None,
         }
     }
-}
-
-pub struct Board {
-    pub(crate) id: String,
-    pub(crate) client: Client,
 }
 
 impl Tracker {
     #[must_use]
-    pub fn on_board(self, id: String, client: Client) -> Self {
-        Self {
-            board: Some(Board { id, client }),
-            ..self
+    pub fn on_board(mut self, client: Client, id: String) -> Self {
+        self.config = self.config.on_board(true);
+        self.board = Some(Items { client, id });
+        self
+    }
+
+    pub(crate) async fn held(
+        &self,
+        issues: &[&str],
+    ) -> Result<Vec<Held>, ReadFailure> {
+        match &self.board {
+            Some(board) => {
+                board.held(issues, &self.flow, self.config.project).await
+            }
+            None => Ok(issues.iter().map(|_| Held::default()).collect()),
         }
     }
 
-    pub(crate) async fn boarded(
+    pub(crate) async fn held_by(
         &self,
-        issues: Vec<(&str, &mut NativeIssue)>,
-    ) -> Result<(), ReadFailure> {
-        let Some(board) = &self.board else {
-            return Ok(());
-        };
-        let ids: Vec<&str> = issues.iter().map(|(id, _)| *id).collect();
-        let mut found = board
-            .client
-            .board_values(&board.id, &ids)
-            .await
-            .map_err(read_failure)?;
-        for (id, native) in issues {
-            native.board = found.remove(id).unwrap_or_default();
-        }
-        Ok(())
+        issue: &str,
+    ) -> Result<Held, ReadFailure> {
+        Ok(self.held(&[issue]).await?.pop().unwrap_or_default())
     }
 }
 
@@ -131,7 +126,7 @@ pub enum Response {
 }
 
 enum Located {
-    Found(Box<Record>),
+    Found(Box<Record>, Held),
     Gone(Box<Observation>),
 }
 
@@ -147,19 +142,20 @@ impl Tracker {
             .buffered(BLOCKER_READS)
             .try_collect()
             .await?;
-        let mut read = items
+        let nodes: Vec<&str> = items
+            .iter()
+            .map(|returned| returned.issue.node_id.as_str())
+            .collect();
+        let boards = self.held(&nodes).await?;
+        let records = items
             .into_iter()
             .zip(blockers)
-            .map(|(returned, blocked_by)| self.record(returned, blocked_by))
-            .collect::<Result<Vec<_>, _>>()?;
-        if !read.is_empty() {
-            self.boarded(read.iter_mut().map(Record::boarded).collect())
-                .await?;
-        }
-        let records = read
-            .into_iter()
-            .map(|record| self.mapped(request.project, record))
-            .collect();
+            .zip(boards)
+            .map(|((returned, blocked_by), held)| {
+                self.record(returned, blocked_by, held.values)
+                    .map(|record| self.mapped(request.project, record))
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Page { records, next })
     }
 
@@ -242,6 +238,7 @@ impl Tracker {
         &self,
         value: ReturnedIssue,
         blocked_by: Option<Vec<Native>>,
+        board: BTreeMap<String, String>,
     ) -> Result<Record, ReadFailure> {
         let client = &self.client;
         let issue = value.issue;
@@ -281,7 +278,10 @@ impl Tracker {
             created: u64::try_from(issue.created_at.timestamp_millis())
                 .map(UnixMillis)
                 .map_err(|_| ReadFailure::InvalidResponse)?,
-            native: native(issue, value.state_reason, value.issue_type),
+            native: NativeIssue {
+                board,
+                ..native(issue, value.state_reason, value.issue_type)
+            },
             parent,
             blocked_by,
         })
@@ -348,9 +348,9 @@ impl Tracker {
         &self,
         request: Lookup,
     ) -> Result<Observation, ReadFailure> {
-        let record = match self.located(&request).await? {
+        let (record, status_set) = match self.located(&request).await? {
             Located::Gone(observation) => return Ok(*observation),
-            Located::Found(record) => *record,
+            Located::Found(record, held) => (*record, held.status_set),
         };
         let number = record
             .id
@@ -359,7 +359,12 @@ impl Tracker {
             .get();
         let mut observed = self.verified(&request, record)?;
         match self.posted(number).await {
-            Ok(posted) => mapping::logged(&mut observed, posted),
+            Ok(posted) => mapping::logged(
+                &mut observed,
+                posted,
+                &self.flow,
+                status_set.as_deref(),
+            ),
             Err(failure) => {
                 observed.completeness.notes = Coverage::Incomplete {
                     reason: failure.to_string(),
@@ -375,7 +380,7 @@ impl Tracker {
     ) -> Result<(Record, Observation), ReadFailure> {
         match self.located(request).await? {
             Located::Gone(_) => Err(ReadFailure::Deleted),
-            Located::Found(record) => {
+            Located::Found(record, _) => {
                 let observed = self.verified(request, (*record).clone())?;
                 Ok((*record, observed))
             }
@@ -412,9 +417,10 @@ impl Tracker {
                         value.issue.pull_request.is_some(),
                     )?;
                     let blocked_by = self.blocked_by(&value).await?;
-                    let mut record = self.record(value, blocked_by)?;
-                    self.boarded(Vec::from([record.boarded()])).await?;
-                    return Ok(Located::Found(Box::new(record)));
+                    let held = self.held_by(&value.issue.node_id).await?;
+                    let record =
+                        self.record(value, blocked_by, held.values.clone())?;
+                    return Ok(Located::Found(Box::new(record), held));
                 }
             }
         }
@@ -429,11 +435,11 @@ pub fn native(
     NativeIssue {
         title: issue.title,
         issue_type: issue_type.map(|named| named.name),
-        board: BTreeMap::new(),
         body: issue.body.unwrap_or_default(),
         open: matches!(issue.state, octocrab::models::IssueState::Open),
         reason,
         labels: issue.labels.into_iter().map(|label| label.name).collect(),
+        board: BTreeMap::new(),
     }
 }
 

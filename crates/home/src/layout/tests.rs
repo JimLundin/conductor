@@ -1,15 +1,10 @@
 use crate::ProjectId;
 
-use super::{IssueLocation, Layout, inputs, issue_stem, project_file};
+use super::{IssueLocation, inputs, issue_files, issue_stem};
 use crate::issue::storage::File;
 
 fn alpha() -> ProjectId {
     ProjectId::parse("a1b2c3").unwrap_or(ProjectId::new(0))
-}
-
-#[test]
-fn a_project_is_described_by_the_project_file_in_its_folder() {
-    assert_eq!(project_file("a1b2c3"), "projects/a1b2c3/project.toml");
 }
 
 #[test]
@@ -18,17 +13,17 @@ fn only_md_files_of_a_project_s_issues_folder_are_issues_by_name() {
         .map(String::from)
         .to_vec();
     assert_eq!(
-        Layout::Folders.issue_files(&alpha(), names),
+        issue_files(&alpha(), names),
         [
             IssueLocation {
                 project: alpha(),
                 stem: String::from("a"),
-                path: String::from("projects/a1b2c3/issues/a.md"),
+                path: String::from("issues/a1b2c3/a.md"),
             },
             IssueLocation {
                 project: alpha(),
                 stem: String::from("b"),
-                path: String::from("projects/a1b2c3/issues/b.md"),
+                path: String::from("issues/a1b2c3/b.md"),
             },
         ]
     );
@@ -36,8 +31,8 @@ fn only_md_files_of_a_project_s_issues_folder_are_issues_by_name() {
 
 #[test]
 fn an_issue_s_stem_is_its_file_s_name_without_md() {
-    assert_eq!(issue_stem("projects/a1b2c3/issues/a.md"), Some("a"));
-    assert_eq!(issue_stem("projects/a1b2c3/project.toml"), None);
+    assert_eq!(issue_stem("issues/a1b2c3/a.md"), Some("a"));
+    assert_eq!(issue_stem("issues/a1b2c3/a/why.json"), None);
 }
 
 #[test]
@@ -45,13 +40,12 @@ fn an_issue_file_that_couldn_t_be_read_is_unread_by_its_path() {
     let [read, failed] = ["a", "b"].map(|stem| IssueLocation {
         project: alpha(),
         stem: String::from(stem),
-        path: format!("projects/a1b2c3/issues/{stem}.md"),
+        path: format!("issues/a1b2c3/{stem}.md"),
     });
     let made = inputs(
-        crate::configuration::Configuration::Folders {
-            flow: Ok(String::from("flow")),
-            projects: Vec::new(),
-        },
+        crate::configuration::Configuration::home_file(Ok(String::from(
+            "flow",
+        ))),
         Vec::from([
             (read, Ok(String::from("text"))),
             (failed, Err(String::from("denied"))),
@@ -66,17 +60,16 @@ fn an_issue_file_that_couldn_t_be_read_is_unread_by_its_path() {
             text: String::from("text"),
         }]
     );
-    assert_eq!(made.unread, ["projects/a1b2c3/issues/b.md: denied"]);
+    assert_eq!(made.unread, ["issues/a1b2c3/b.md: denied"]);
 }
 
 #[test]
 fn an_issue_path_splits_its_directories_from_its_file() {
     let path = super::IssuePath::checked(Some(Vec::from([
-        "projects", "a1b2c3", "issues", "a.md",
+        "issues", "a1b2c3", "a.md",
     ])));
     assert!(
-        path.is_ok_and(|split| split.parents
-            == ["projects", "a1b2c3", "issues"]
+        path.is_ok_and(|split| split.parents == ["issues", "a1b2c3"]
             && split.leaf == "a.md")
     );
 }

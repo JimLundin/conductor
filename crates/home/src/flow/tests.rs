@@ -1,5 +1,5 @@
 use crate::flow::{
-    Colour, FieldRole, Literal, Predicate, Quantifier, Role, Severity, Shape,
+    FieldRole, Literal, Predicate, Quantifier, Role, Severity, Shape,
 };
 
 use super::load;
@@ -345,30 +345,5 @@ fn a_field_role_is_known_held_once_and_of_its_type() {
             "name = \"created\"\ntype = \"text\"\nrole = \"branch\""
         ),
         "field[3].role: field[2] also has the role \"branch\""
-    );
-}
-
-#[test]
-fn flow_toml_s_grey_amber_and_violet_read_as_github_s_gray_yellow_and_purple() {
-    let older = FLOW
-        .replace("colour = \"gray\"", "colour = \"grey\"")
-        .replacen("colour = \"yellow\"", "colour = \"amber\"", 1)
-        .replacen("colour = \"purple\"", "colour = \"violet\"", 1);
-    let colours = load(&older).map(|flow| {
-        flow.default_board
-            .iter()
-            .map(|status| status.colour)
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(
-        colours,
-        Ok(Vec::from([
-            Some(Colour::Gray),
-            Some(Colour::Blue),
-            Some(Colour::Yellow),
-            Some(Colour::Purple),
-            Some(Colour::Green),
-            Some(Colour::Gray),
-        ]))
     );
 }

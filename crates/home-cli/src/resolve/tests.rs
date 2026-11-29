@@ -188,9 +188,14 @@ fn reading_only(
 }
 
 fn project(root: &Path, id: &str, text: &str) -> std::io::Result<()> {
-    let folder = root.join("projects").join(id);
-    fs::create_dir_all(folder.join("issues"))?;
-    fs::write(folder.join("project.toml"), text)
+    use std::io::Write;
+    fs::create_dir_all(root.join("issues").join(id))?;
+    let table =
+        text.replace("[backends.", &format!("[projects.{id}.backends."));
+    fs::OpenOptions::new()
+        .append(true)
+        .open(root.join("home.toml"))?
+        .write_all(format!("\n[projects.{id}]\n{table}").as_bytes())
 }
 
 fn tracked(
@@ -230,8 +235,8 @@ fn scratch(name: &str) -> Result<Scratch, Box<dyn Error>> {
             .join(format!("home-{name}-{}", std::process::id())),
     );
     let root = &scratch.0;
-    fs::create_dir_all(root.join("docs/agents"))?;
-    fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+    fs::create_dir_all(root)?;
+    fs::write(root.join("home.toml"), FLOW)?;
     project(
         root,
         TRACKED,
@@ -292,17 +297,15 @@ fn issue_list_lists_a_markdown_project_and_a_tracker_project_in_one_shape()
             .join(format!("home-list-trackers-{}", std::process::id())),
     );
     let root = &scratch.0;
-    fs::create_dir_all(root.join("docs/agents"))?;
-    fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+    fs::create_dir_all(root)?;
+    fs::write(root.join("home.toml"), FLOW)?;
     project(
         root,
         MARKDOWN,
         "name = \"home\"\ntitle = \"Home\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n",
     )?;
     fs::write(
-        root.join("projects")
-            .join(MARKDOWN)
-            .join("issues/0tm7aaaa.md"),
+        root.join("issues").join(MARKDOWN).join("0tm7aaaa.md"),
         "+++\nid = \"0tm7aaaa\"\ntitle = \"Kept in the home\"\nkind = \"bug\"\nstatus = \"open\"\ncreated = 2026-11-25T09:21:48Z\n+++\n",
     )?;
     project(

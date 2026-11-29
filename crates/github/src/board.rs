@@ -1,13 +1,17 @@
 use alloc::{
+    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec::Vec,
 };
 use home::flow::{Colour, FieldType, Flow, Status};
-use home::issue::SendFailure;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{AccessError, Repository};
+
+pub const STATUS: &str = "Status";
+
+pub const ACTOR: &str = "github";
 
 pub const AUTO_ADD: &str = "Auto-add to project";
 
@@ -172,6 +176,60 @@ pub fn synced_values(values: &[String], existing: &[StatusOption]) -> Sync {
     }
 }
 
+#[must_use]
+pub fn status_named<'a>(
+    statuses: &'a [Status],
+    option: &str,
+) -> Option<&'a Status> {
+    statuses.iter().find(|status| same(option, &status.name))
+}
+
+#[must_use]
+pub fn option_for<'a>(
+    options: &'a [StatusOption],
+    status: &str,
+) -> Option<&'a StatusOption> {
+    options.iter().find(|option| same(&option.name, status))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FieldValue {
+    pub name: Option<String>,
+    #[serde(rename = "updatedAt")]
+    pub updated: Option<String>,
+    pub field: Option<FieldName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FieldName {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    pub values: BTreeMap<String, String>,
+    pub status_set: Option<String>,
+}
+
+#[must_use]
+pub fn held(statuses: &[Status], values: Vec<FieldValue>) -> Held {
+    let mut held = Held::default();
+    for value in values {
+        let (Some(option), Some(field)) = (value.name, value.field) else {
+            continue;
+        };
+        let read = if field.name == STATUS {
+            held.status_set = value.updated;
+            status_named(statuses, &option)
+                .map_or(option, |status| status.name.clone())
+        } else {
+            option
+        };
+        held.values.insert(field.name, read);
+    }
+    held
+}
+
 fn same(option: &str, status: &str) -> bool {
     let words = |name: &str| {
         name.split([' ', '-', '_'])
@@ -259,15 +317,6 @@ pub fn field_plans(flow: &Flow, view: &View) -> Vec<FieldPlan> {
             Some(FieldPlan { name, sync, write })
         })
         .collect()
-}
-
-#[must_use]
-pub const fn board_write_failure(error: AccessError) -> SendFailure {
-    match error {
-        AccessError::RequestFailed => SendFailure::Unknown,
-        AccessError::InvalidConfiguration => SendFailure::Invalid,
-        refused => SendFailure::Rejected(crate::access::read_failure(refused)),
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

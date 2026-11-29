@@ -8,9 +8,8 @@ use home::checkout::Root;
 use vcs::discovery::Probe;
 
 use home::configuration::Configuration;
-use home::flow::PATH;
 use home::issue::{self, storage};
-use home::layout::{self, IssueLocation, Layout};
+use home::layout::{self, IssueLocation};
 use home::skills;
 use home::tracker::{Ids, Issuers};
 
@@ -18,20 +17,6 @@ pub mod git;
 mod store;
 
 pub use store::FolderStore;
-
-#[must_use]
-pub fn layout(root: &Path) -> Layout {
-    Layout::of(root.join(layout::HOME_FILE).is_file())
-}
-
-#[must_use]
-pub fn has_configuration(root: &Path) -> bool {
-    layout(root) == Layout::HomeFile
-        || folders(&root.join(layout::PROJECTS)).iter().any(|folder| {
-            ProjectId::parse(folder).is_some()
-                && root.join(layout::project_file(folder)).is_file()
-        })
-}
 
 #[must_use]
 pub fn configuration(
@@ -46,11 +31,10 @@ pub fn configuration(
 #[must_use]
 pub fn read(root: &Path, issuers: Issuers) -> storage::ReadHome {
     let configuration = configured(root);
-    let at = configuration.layout();
-    let records = folders(&root.join(at.issue_folders()))
+    let records = folders(&root.join(layout::ISSUES))
         .iter()
         .filter_map(|folder| ProjectId::parse(folder))
-        .flat_map(|project| issues(root, at, project))
+        .flat_map(|project| issues(root, project))
         .collect();
     let mut inputs = layout::inputs(configuration, records, issuers);
     inputs.observed_at = std::time::SystemTime::now()
@@ -61,20 +45,13 @@ pub fn read(root: &Path, issuers: Issuers) -> storage::ReadHome {
 }
 
 fn configured(root: &Path) -> Configuration {
-    match layout(root) {
-        Layout::HomeFile => {
-            Configuration::HomeFile(text(root, layout::HOME_FILE))
-        }
-        Layout::Folders => Configuration::Folders {
-            flow: text(root, PATH),
-            projects: folders(&root.join(layout::PROJECTS))
-                .into_iter()
-                .map(|folder| {
-                    let read = text(root, &layout::project_file(&folder));
-                    (folder, read)
-                })
-                .collect(),
-        },
+    Configuration {
+        home_file: text(root, layout::HOME_FILE),
+        retired: layout::RETIRED
+            .iter()
+            .filter(|path| root.join(path).exists())
+            .map(|path| String::from(*path))
+            .collect(),
     }
 }
 
@@ -153,13 +130,12 @@ pub fn names(path: &Path) -> Vec<String> {
 
 fn issues(
     root: &Path,
-    at: Layout,
     project: ProjectId,
 ) -> Vec<(IssueLocation, Result<String, String>)> {
-    let names = entries(&root.join(at.issues(&project)))
+    let names = entries(&root.join(layout::issues(&project)))
         .map(|(name, _)| name)
         .collect();
-    at.issue_files(&project, names)
+    layout::issue_files(&project, names)
         .into_iter()
         .map(|file| {
             let read = text(root, &file.path);
@@ -268,9 +244,12 @@ pub fn issue(
 
 #[cfg(test)]
 mod tests {
+    use home::layout;
     use home::tracker::Issuers;
     use std::fs;
     use std::path::PathBuf;
+
+    const FLOW: &str = include_str!("../../home/src/flow/test-flow.toml");
 
     struct Scratch(PathBuf);
 
@@ -356,13 +335,14 @@ mod tests {
             std::env::temp_dir()
                 .join(format!("home-files-{}", std::process::id())),
         );
-        let issues = scratch.0.join("projects/a1b2c3/issues");
+        let issues = scratch.0.join("issues/a1b2c3");
         fs::create_dir_all(&issues)?;
         fs::write(issues.join("one.md"), "+++\n+++\n")?;
         fs::write(issues.join("notes.txt"), "not an issue")?;
-        let flow = scratch.0.join(home::flow::PATH);
-        fs::create_dir_all(flow.parent().unwrap_or(&scratch.0))?;
-        fs::write(flow, include_str!("../../home/src/flow/test-flow.toml"))?;
+        fs::write(
+            scratch.0.join(layout::HOME_FILE),
+            format!("{FLOW}\n[projects.a1b2c3]\n"),
+        )?;
         let home = super::read(&scratch.0, Issuers::default()).snapshot;
         let stems: Vec<&str> = home
             .graph()
@@ -374,7 +354,8 @@ mod tests {
         assert!(
             home.listing_problems()
                 .iter()
-                .any(|problem| problem.starts_with("projects/a1b2c3: ")),
+                .any(|problem| problem
+                    .starts_with("home.toml [projects.a1b2c3]: ")),
             "{:?}",
             home.listing_problems()
         );
@@ -388,16 +369,15 @@ mod tests {
             std::env::temp_dir()
                 .join(format!("home-configuration-{}", std::process::id())),
         );
-        let project = scratch.0.join("projects/a1b2c3");
-        fs::create_dir_all(project.join("issues"))?;
+        let issues = scratch.0.join("issues/a1b2c3");
+        fs::create_dir_all(&issues)?;
         fs::write(
-            project.join("project.toml"),
-            "name = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n",
+            scratch.0.join(layout::HOME_FILE),
+            format!(
+                "{FLOW}\n[projects.a1b2c3]\nname = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n"
+            ),
         )?;
-        fs::write(project.join("issues/invalid.md"), "not an issue")?;
-        let flow = scratch.0.join(home::flow::PATH);
-        fs::create_dir_all(flow.parent().unwrap_or(&scratch.0))?;
-        fs::write(flow, include_str!("../../home/src/flow/test-flow.toml"))?;
+        fs::write(issues.join("invalid.md"), "not an issue")?;
         let configuration =
             super::configuration(&scratch.0, Issuers::default());
         assert_eq!(configuration.projects().len(), 1);

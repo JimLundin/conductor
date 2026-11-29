@@ -55,11 +55,11 @@ impl Github {
         let repository =
             github::access::Repository::parse(&self.selection.resource)
                 .map_err(crate::read_failure)?;
-        let boards = self
+        let client = self
             .credentials
             .connect_board_at(&repository, &self.endpoint)
             .map_err(crate::read_failure)?;
-        Ok(tracker.on_board(board.clone(), boards))
+        Ok(tracker.on_board(client, board.clone()))
     }
 }
 

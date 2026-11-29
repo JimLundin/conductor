@@ -51,12 +51,11 @@ impl Tracker {
                     found.url.as_str(),
                     found.number,
                 )?;
-                let node = found.node_id.clone();
-                let mut native =
-                    native(found, returned.state_reason, returned.issue_type);
-                self.boarded(Vec::from([(node.as_str(), &mut native)]))
-                    .await?;
-                Ok(native)
+                let board = self.held_by(&found.node_id).await?.values;
+                Ok(NativeIssue {
+                    board,
+                    ..native(found, returned.state_reason, returned.issue_type)
+                })
             }
         }
     }
@@ -66,12 +65,11 @@ impl Tracker {
         issue: Lookup,
         write: IssueWrite,
     ) -> Result<(), SendFailure> {
+        let address = Address::of(&issue.id).map_err(SendFailure::Rejected)?;
         if let IssueWrite::Board { field, to, .. } = &write {
-            return self.set_board_field(issue, field, to).await;
+            return self.set_on_board(&issue, field, to).await;
         }
-        let route = Address::of(&issue.id)
-            .map_err(SendFailure::Rejected)?
-            .route(&self.client.repository);
+        let route = address.route(&self.client.repository);
         let reader = &self.client.reader;
         let sent: Result<IgnoredAny, octocrab::Error> = match &write {
             IssueWrite::AddLabel(name) => {
@@ -123,9 +121,7 @@ impl Tracker {
         };
         sent.map(drop).map_err(unsent)
     }
-}
 
-impl Tracker {
     pub(crate) async fn issue_type(
         &self,
         kind: &str,
@@ -140,23 +136,21 @@ impl Tracker {
             .ok_or(SendFailure::Invalid)
     }
 
-    async fn set_board_field(
+    async fn set_on_board(
         &self,
-        issue: Lookup,
+        issue: &Lookup,
         field: &str,
         to: &str,
     ) -> Result<(), SendFailure> {
-        let board = self.board.as_ref().ok_or(SendFailure::Invalid)?;
-        let address = Address::of(&issue.id).map_err(SendFailure::Rejected)?;
-        let Response::Issue(returned) =
-            self.fetch(address).await.map_err(SendFailure::Rejected)?
-        else {
-            return Err(SendFailure::Rejected(ReadFailure::IdentityConflict));
-        };
-        board
-            .client
-            .set_board_field(&board.id, &returned.issue.node_id, field, to)
-            .await
-            .map_err(github::board::board_write_failure)
+        let board = self
+            .board
+            .as_ref()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?;
+        let number = issue
+            .id
+            .tracked::<github::IssueNumber>()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?
+            .get();
+        board.set(number, field, to).await
     }
 }

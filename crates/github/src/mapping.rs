@@ -10,8 +10,8 @@ use home::flow::{
     graph::{self, branch_of},
 };
 use home::issue::{
-    Coverage, Datum, Issue, IssueState, Locator, NativeIssue, Observation,
-    Unreadable, body::Body,
+    Coverage, Datum, Entry, Issue, IssueState, Locator, LogEvent, NativeIssue,
+    Observation, Unreadable, body::Body,
 };
 use home::tracker::Ids;
 use home::{IssueId, IssueKey, ProjectId, UnixMillis};
@@ -40,17 +40,6 @@ pub struct Record {
     pub native: NativeIssue,
     pub parent: Option<Native>,
     pub blocked_by: Option<Vec<Native>>,
-}
-
-impl Record {
-    pub fn boarded(&mut self) -> (&str, &mut NativeIssue) {
-        let node = self
-            .locator
-            .addresses
-            .get("node_id")
-            .map_or("", String::as_str);
-        (node, &mut self.native)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,13 +183,44 @@ pub fn observe(
     observation
 }
 
-pub fn logged(observation: &mut Observation, posted: Vec<crate::log::Posted>) {
+pub fn logged(
+    observation: &mut Observation,
+    posted: Vec<crate::log::Posted>,
+    flow: &Flow,
+    status_set: Option<&str>,
+) {
     let log = crate::log::read(posted);
     if let IssueState::Valid { issue, .. } = &mut observation.state {
         issue.log = log.entries;
         issue.notes = log.notes;
+        if let Some(at) = status_set
+            && let Some(moved) = moved_by_github(flow, issue, at)
+        {
+            issue.log.push(moved);
+        }
         observation.completeness.notes = Coverage::Complete;
     }
+}
+
+fn moved_by_github(flow: &Flow, issue: &Issue, at: &str) -> Option<Entry> {
+    let from = issue
+        .log
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.event {
+            LogEvent::Status { to, .. } => Some(to.as_str()),
+            _ => None,
+        })
+        .or_else(|| home::flow::role::opening(flow, issue.project))?;
+    (from != issue.status).then(|| Entry {
+        at: Some(String::from(at)),
+        by: Some(String::from(crate::board::ACTOR)),
+        event: LogEvent::Status {
+            from: String::from(from),
+            to: issue.status.clone(),
+        },
+        text: String::from("GitHub set the board's Status"),
+    })
 }
 
 struct Findings {

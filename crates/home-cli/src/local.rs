@@ -7,10 +7,10 @@ use std::process::{Command, ExitStatus, Stdio};
 use home::checkout;
 use home::flow::command::Local;
 use home::flow::snapshot::Snapshot;
-use home::layout::{self, Layout};
+use home::layout;
 use home::project::Project;
 use home::repos::verify::{self, Ran, Verify, Verifying};
-use home::repos::{self, New, Placed, Registry, Scanning};
+use home::repos::{self, New, Placed, Scanning};
 use home_files::git;
 use vcs::discovery::Probe;
 use vcs::status::Checkout;
@@ -149,14 +149,8 @@ fn scan(root: &Path, home: &Snapshot) -> Result<String, String> {
             probe,
         })
         .collect();
-    let registry = match home.layout() {
-        Layout::HomeFile => {
-            Registry::HomeFile(read(&root.join(layout::HOME_FILE))?)
-        }
-        Layout::Folders => Registry::Folders,
-    };
     let done = repos::scan(Scanning {
-        registry,
+        home_file: read(&root.join(layout::HOME_FILE))?,
         home: root.file_name().map_or_else(String::new, |name| {
             name.to_string_lossy().into_owned()
         }),

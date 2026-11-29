@@ -44,8 +44,8 @@ fn home_alone_says_every_command_with_its_meaning() -> std::io::Result<()> {
         std::env::temp_dir()
             .join(format!("home-cli-usage-{}", std::process::id())),
     );
-    fs::create_dir_all(home.0.join("docs/agents"))?;
-    fs::write(home.0.join("docs/agents/flow.toml"), FLOW)?;
+    fs::create_dir_all(&home.0)?;
+    fs::write(home.0.join("home.toml"), FLOW)?;
     let ran = Command::new(env!("CARGO_BIN_EXE_home"))
         .current_dir(&home.0)
         .output()?;

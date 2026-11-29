@@ -251,7 +251,7 @@ impl Github {
                 body: comment.body,
             })
             .collect();
-        github::mapping::logged(&mut observed, posted);
+        github::mapping::logged(&mut observed, posted, &self.flow, None);
         Ok(observed)
     }
 
@@ -577,13 +577,12 @@ impl Home {
     ) -> Result<Self, Box<dyn Error>> {
         let root = std::env::temp_dir()
             .join(format!("home-edits-{name}-{}", std::process::id()));
-        let project = root.join("projects/hyn162");
-        std::fs::create_dir_all(&project)?;
-        std::fs::create_dir_all(root.join("docs/agents"))?;
-        std::fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+        std::fs::create_dir_all(&root)?;
         std::fs::write(
-            project.join("project.toml"),
-            "name = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
+            root.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n"
+            ),
         )?;
         let data = root.join("data");
         std::fs::create_dir_all(&data)?;
@@ -661,7 +660,7 @@ fn issue_move_stage_spec_on_a_github_issue_swaps_its_stage_label_and_nothing_els
     let issue = home.issue()?;
     assert_eq!(issue.labels, ["Customer report", "work/stage/spec"]);
     assert_eq!(issue.body, "Words\n");
-    assert!(!home.root.join("projects/hyn162/issues").exists());
+    assert!(!home.root.join("issues").exists());
     Ok(())
 }
 
@@ -742,7 +741,7 @@ fn issue_new_on_a_github_project_sends_one_create_holding_its_marker_and_prints_
     let comments = home.comments("147")?;
     assert_eq!(comments.len(), 1);
     assert!(comments[0].ends_with(" note: opened.\n"), "{comments:?}");
-    assert!(!home.root.join("projects/hyn162/issues").exists());
+    assert!(!home.root.join("issues").exists());
     Ok(())
 }
 

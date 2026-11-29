@@ -11,14 +11,15 @@ fn home(adapter: &str) -> Snapshot {
         "name = \"tracked\"\ntitle = \"Tracked\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n[backends.tracker]\nadapter = \"{adapter}\"\nresource = \"owner/issues\"\n"
     );
     Snapshot::of(Inputs {
-        layout: home::layout::Layout::Folders,
         flow: home::flow::load(include_str!(
             "../../home/src/flow/test-flow.toml"
         )),
-        projects: home::project::listed(vec![(
-            String::from("a1b2c3"),
-            Ok(project),
-        )]),
+        projects: home::project::Listing {
+            projects: home::project::read("a1b2c3", &project)
+                .into_iter()
+                .collect(),
+            ..home::project::Listing::default()
+        },
         issues: Vec::new(),
         unread: Vec::new(),
         issuers: ISSUERS,

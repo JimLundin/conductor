@@ -13,6 +13,7 @@ pub struct NativeIssue {
     pub labels: Vec<String>,
     pub open: bool,
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub board: BTreeMap<String, String>,
 }
 

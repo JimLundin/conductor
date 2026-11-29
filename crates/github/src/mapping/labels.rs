@@ -105,22 +105,41 @@ impl Labels {
         config: &Configuration,
         findings: &mut Findings,
     ) -> String {
-        if let Some(status) = self.managed.get(home::issue::STATUS) {
-            let expected = match flow
-                .status(config.project, status)
-                .map(|declared| declared.role)
-            {
-                Some(Role::Terminal) => Some("completed"),
-                Some(Role::Dropped) => Some("not_planned"),
+        let label = self.managed.get(home::issue::STATUS);
+        let held: Option<(&String, &str)> = if config.board {
+            if let Some(left) = label {
+                findings.warn(format!("status label {left:?} is left from before the board, whose Status field holds the status"));
+            }
+            record
+                .board
+                .get(crate::board::STATUS)
+                .map(|status| (status, "board Status"))
+        } else {
+            label.map(|status| (status, "status label"))
+        };
+        if let Some((status, source)) = held {
+            let Some(declared) = flow.status(config.project, status) else {
+                findings.error(format!(
+                    "{source} {status:?} is not on the project's board"
+                ));
+                return status.clone();
+            };
+            let expected = match declared.role {
+                Role::Terminal => Some("completed"),
+                Role::Dropped => Some("not_planned"),
                 _ => None,
             };
             if expected.is_none() != record.open {
                 let state = if record.open { "open" } else { "closed" };
-                findings.error(format!("status label {status:?} conflicts with native {state} state"));
+                findings.error(format!(
+                    "{source} {status:?} conflicts with native {state} state"
+                ));
             } else if let Some(reason) = record.reason.as_deref()
                 && reason != expected.unwrap_or("reopened")
             {
-                findings.warn(format!("native state reason {reason:?} differs from status label {status:?}"));
+                findings.warn(format!(
+                    "native state reason {reason:?} differs from {source} {status:?}"
+                ));
             }
             return status.clone();
         }

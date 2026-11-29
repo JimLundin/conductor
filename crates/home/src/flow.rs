@@ -25,31 +25,10 @@ pub use vocabulary::{
 
 use crate::issue::Datum;
 
-pub const PATH: &str = "docs/agents/flow.toml";
-
 pub fn load(text: &str) -> Result<Flow, String> {
     toml::from_str::<Value>(text)
         .map_err(|err| format!("flow: {err}"))
-        .map(flow_toml_colours_as_github_s)
         .and_then(decoded)
-}
-
-fn flow_toml_colours_as_github_s(mut value: Value) -> Value {
-    let statuses = value
-        .get_mut("status")
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten();
-    for colour in statuses.filter_map(|status| status.get_mut("colour")) {
-        let github = match colour.as_str() {
-            Some("grey") => "gray",
-            Some("amber") => "yellow",
-            Some("violet") => "purple",
-            _ => continue,
-        };
-        *colour = Value::from(github);
-    }
-    value
 }
 
 pub fn decoded(value: Value) -> Result<Flow, String> {

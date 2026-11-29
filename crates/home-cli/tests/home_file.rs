@@ -171,25 +171,26 @@ fn a_markdown_issue_is_written_under_issues_of_its_project_and_listed_from_there
 }
 
 #[test]
-fn a_home_with_only_flow_toml_and_projects_still_passes_check()
+fn a_home_that_still_has_flow_toml_or_projects_fails_check_naming_home_toml()
 -> std::io::Result<()> {
-    let scratch = Scratch::new("folders");
-    let root = &scratch.0;
-    let project = root.join("projects").join(PROJECT);
-    fs::create_dir_all(&project)?;
-    fs::create_dir_all(root.join("docs/agents"))?;
-    fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
-    fs::write(
-        project.join("project.toml"),
-        "name = \"notes\"\ntitle = \"Notes\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
-    )?;
-    git(root, &["init", "-q", "-b", "main"])?;
-    git(root, &["add", "."])?;
-    git(root, &["commit", "-q", "-m", "first"])?;
-    let id = opened(root)?;
+    for (name, left, named) in [
+        ("flow", "docs/agents/flow.toml", "docs/agents/flow.toml"),
+        ("projects", "projects/a1b2c3/project.toml", "projects/"),
+    ] {
+        let scratch = committed_home(name, &notes_project())?;
+        let root = &scratch.0;
+        let path = root.join(left);
+        fs::create_dir_all(path.parent().unwrap_or(root))?;
+        fs::write(path, FLOW)?;
 
-    assert!(project.join("issues").join(format!("{id}.md")).is_file());
-    assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
+        let (succeeded, said) = ran(root, &["check"])?;
+        assert!(!succeeded, "{said}");
+        assert!(
+            said.lines()
+                .any(|line| line.contains(named) && line.contains("home.toml")),
+            "{said}"
+        );
+    }
     Ok(())
 }
 

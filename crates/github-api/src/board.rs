@@ -7,12 +7,17 @@ use github::board::{
     FieldPlan, FieldWrite, SetUp, StatusField, StatusOption, View, Workflow,
 };
 use home::backend::Selection;
-use home::layout::{HOME_FILE, Layout};
+use home::layout::HOME_FILE;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 use crate::client::classify;
 use crate::{Client, FleetResolver, HostCredentials};
+
+mod items;
+
+pub use github::board::Held;
+pub use items::Items;
 
 const ADDED_PER_REQUEST: usize = 50;
 
@@ -21,12 +26,6 @@ const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { u
 const CREATE: &str = "mutation($owner: ID!, $repository: ID!, $title: String!) { createProjectV2(input: {ownerId: $owner, repositoryId: $repository, title: $title}) { projectV2 { id url } } }";
 
 const FIELD: &str = "mutation($board: ID!, $name: String!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) { createProjectV2Field(input: {projectId: $board, dataType: SINGLE_SELECT, name: $name, singleSelectOptions: $options}) { projectV2Field { ... on ProjectV2SingleSelectField { id } } } }";
-
-const VALUES: &str = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id projectItems(first: 20) { nodes { project { id } fieldValues(first: 50) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }";
-
-const ADD_FOR: &str = "mutation($board: ID!, $content: ID!, $field: String!) { addProjectV2ItemById(input: {projectId: $board, contentId: $content}) { item { id project { field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name color description } } } } } } }";
-
-const SET: &str = "mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }";
 
 const TYPES: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { name } } } }";
 
@@ -68,66 +67,6 @@ struct Board {
     stage: Option<StatusField>,
     priority: Option<StatusField>,
     workflows: Nodes<Workflow>,
-}
-
-#[derive(Deserialize)]
-struct Valued {
-    nodes: Vec<Option<ValuedIssue>>,
-}
-
-#[derive(Deserialize)]
-struct ValuedIssue {
-    id: String,
-    #[serde(rename = "projectItems")]
-    items: Nodes<Item>,
-}
-
-#[derive(Deserialize)]
-struct Item {
-    project: Identified,
-    #[serde(rename = "fieldValues")]
-    values: Nodes<Valuation>,
-}
-
-#[derive(Deserialize)]
-struct Identified {
-    id: String,
-}
-
-#[derive(Deserialize)]
-struct Valuation {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    field: Option<Named>,
-}
-
-#[derive(Deserialize)]
-struct Named {
-    #[serde(default)]
-    name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Added {
-    #[serde(rename = "addProjectV2ItemById")]
-    add: AddedItem,
-}
-
-#[derive(Deserialize)]
-struct AddedItem {
-    item: BoardItem,
-}
-
-#[derive(Deserialize)]
-struct BoardItem {
-    id: String,
-    project: ItemProject,
-}
-
-#[derive(Deserialize)]
-struct ItemProject {
-    field: Option<StatusField>,
 }
 
 #[derive(Deserialize)]
@@ -267,72 +206,6 @@ impl Client {
         .map(drop)
     }
 
-    pub(crate) async fn board_values(
-        &self,
-        board: &str,
-        ids: &[&str],
-    ) -> Result<BTreeMap<String, BTreeMap<String, String>>, AccessError> {
-        let reply: Valued =
-            self.graphql(VALUES, BTreeMap::from([("ids", ids)])).await?;
-        Ok(reply
-            .nodes
-            .into_iter()
-            .flatten()
-            .map(|issue| {
-                let values = issue
-                    .items
-                    .nodes
-                    .into_iter()
-                    .filter(|item| item.project.id == board)
-                    .flat_map(|item| item.values.nodes)
-                    .filter_map(|value| Some((value.field?.name?, value.name?)))
-                    .collect();
-                (issue.id, values)
-            })
-            .collect())
-    }
-
-    pub(crate) async fn set_board_field(
-        &self,
-        board: &str,
-        content: &str,
-        field: &str,
-        to: &str,
-    ) -> Result<(), AccessError> {
-        let added: Added = self
-            .graphql(
-                ADD_FOR,
-                BTreeMap::from([
-                    ("board", board),
-                    ("content", content),
-                    ("field", field),
-                ]),
-            )
-            .await?;
-        let item = added.add.item;
-        let Some((field, option)) = item.project.field.and_then(|field| {
-            let option = field
-                .options
-                .into_iter()
-                .find(|option| option.name == to)
-                .and_then(|option| option.id)?;
-            Some((field.id, option))
-        }) else {
-            return Err(AccessError::InvalidConfiguration);
-        };
-        self.graphql::<_, IgnoredAny>(
-            SET,
-            BTreeMap::from([
-                ("board", board),
-                ("item", item.id.as_str()),
-                ("field", field.as_str()),
-                ("option", option.as_str()),
-            ]),
-        )
-        .await
-        .map(drop)
-    }
-
     pub(crate) async fn issue_types(&self) -> Result<Vec<String>, AccessError> {
         let reply: Typed = self
             .graphql(
@@ -460,10 +333,9 @@ pub async fn set_up(
         .map_err(failed("board"))?;
     let created = match &tracker.selection.board {
         Some(_) => None,
-        None => Some(
-            create(catalog, &configuration, selected.project, &issues, &boards)
-                .await?,
-        ),
+        None => {
+            Some(create(catalog, selected.project, &issues, &boards).await?)
+        }
     };
     let board = created
         .as_deref()
@@ -525,16 +397,10 @@ async fn sync_fields(
 
 async fn create(
     catalog: &Path,
-    configuration: &home::flow::snapshot::Snapshot,
     project: &home::project::Project,
     issues: &Client,
     boards: &Client,
 ) -> Result<String, String> {
-    if configuration.layout() != Layout::HomeFile {
-        return Err(format!(
-            "a board's id is kept in {HOME_FILE}, and this home has none"
-        ));
-    }
     let (owner, linked) =
         issues.node_ids().await.map_err(failed("repository"))?;
     let made = boards

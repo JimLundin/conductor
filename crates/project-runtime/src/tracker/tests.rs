@@ -57,24 +57,30 @@ impl Connector for Offline {
 }
 
 fn home() -> Snapshot {
-    let project = |name: &str, tracker: &str| {
-        Ok(format!(
-            "name = \"{name}\"\ntitle = \"{name}\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n{tracker}"
-        ))
+    let project = |id: &str, name: &str, tracker: &str| {
+        home::project::read(
+            id,
+            &format!(
+                "name = \"{name}\"\ntitle = \"{name}\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n{tracker}"
+            ),
+        )
     };
     Snapshot::of(Inputs {
-        layout: home::layout::Layout::Folders,
         flow: home::flow::load(FLOW),
-        projects: home::project::listed(Vec::from([
-            (String::from(MARKDOWN), project("home", "")),
-            (
-                String::from(TRACKED),
+        projects: home::project::Listing {
+            projects: [
+                project(MARKDOWN, "home", ""),
                 project(
+                    TRACKED,
                     "standards",
                     "[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
                 ),
-            ),
-        ])),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            ..home::project::Listing::default()
+        },
         issues: Vec::new(),
         unread: Vec::new(),
         issuers: home::tracker::Issuers::new(&[github::ISSUER]),
@@ -166,7 +172,7 @@ async fn a_tracked_project_s_canvases_are_kept_by_its_tracker_s_store()
         ),
         (
             None,
-            Some(String::from("projects/7w85je/issues/0tm7aaaa/design.json")),
+            Some(String::from("issues/7w85je/0tm7aaaa/design.json")),
             Some(file()?),
             Vec::from([homed, held]),
         )
@@ -224,7 +230,7 @@ async fn a_tracked_project_whose_store_cant_be_built_fails_its_lookups_naming_wh
 #[test]
 fn all_reports_the_strays_of_every_tracker_s_store() -> Result<(), String> {
     let mut home_store = Memory::default();
-    home_store.stray(id(MARKDOWN)?, None, stray("projects/7w85je/odd"));
+    home_store.stray(id(MARKDOWN)?, None, stray("issues/7w85je/odd"));
     let trackers = followed(Box::new(home_store), |_, _, project| {
         let mut store = Memory::default();
         store.stray(project.id, None, stray("issues/146#issuecomment-1"));
@@ -236,7 +242,7 @@ fn all_reports_the_strays_of_every_tracker_s_store() -> Result<(), String> {
     assert_eq!(
         trackers.all().map(|held| held.strays),
         Ok(Vec::from([
-            stray("projects/7w85je/odd"),
+            stray("issues/7w85je/odd"),
             stray("issues/146#issuecomment-1"),
         ]))
     );

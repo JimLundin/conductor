@@ -645,14 +645,14 @@ The home (`docs/home.md`) is the owner's git repository of projects,
 standards and issues, cloned on every host. Built so far are home steps
 3, 4 and 6: the clone, its sync, each project's checkouts, and issues.
 
-- **The home's files.** `projects/<id>/project.toml` lists each project
-  under a folder named by its id, 6 random lowercase base 32 digits, which
-  is the `ProjectId`. It gives its `name`, unique in the home and what a person
+- **The home's files.** `home.toml` lists each project in a
+  `[projects.<id>]` table keyed by its id, 6 random lowercase base 32
+  digits, which is the `ProjectId`. It gives its `name`, unique in the home and what a person
   types to name it, its `title`, which the app shows, its `remote` (absent
   when local only), its `root` (the first commit of its first-parent
   history) and its `profiles`; other keys are ignored, `branch` among
   them: a project's default branch is Git's, and a session's workspace
-  branches from its checkout's `HEAD`. A file whose name another project
+  branches from its checkout's `HEAD`. A table whose name another project
   has is a problem, as is the other, and neither is listed. Renaming a
   project is an edit of its file, which the next sync picks up; its
   checkouts and sessions follow from its id and its repository, so they
@@ -702,7 +702,7 @@ standards and issues, cloned on every host. Built so far are home steps
   stores no project of its own: its worktree's repository, which
   `WorkspaceCreated` records, is the checkout, and the app finds the
   project from it (home §2.2).
-- **Issues** (home step 6). `projects/<project>/issues/<id>.md`, one file
+- **Issues** (home step 6). `issues/<project>/<id>.md`, one file
   per issue in the format of home §3, its name the issue's id (`IssueId`):
   8 lowercase base 32 digits, the seconds since 2026-01-01T00:00:00Z and 2
   random, so they list in creation order; `home::issue` reads it and lists a project's issues in

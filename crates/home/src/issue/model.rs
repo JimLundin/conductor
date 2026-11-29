@@ -34,6 +34,19 @@ pub struct Issue {
 
 impl Issue {
     #[must_use]
+    pub fn moved_by_tracker(&self) -> Option<Self> {
+        let last = self.log.last()?;
+        let LogEvent::Status { from, to } = &last.event else {
+            return None;
+        };
+        let by = last.by.as_deref()?;
+        (*to == self.status && !by.contains(super::SIGNATURE)).then(|| Self {
+            status: from.clone(),
+            ..self.clone()
+        })
+    }
+
+    #[must_use]
     pub fn text(&self, field: &str) -> Option<&str> {
         self.fields.get(field).and_then(Datum::text)
     }

@@ -127,15 +127,30 @@ fn not_on_board(node: &str) -> Exchange {
     )
 }
 
-fn added(field: &str, held: &[(&str, &str)]) -> Exchange {
+fn found(
+    node: &str,
+    item: Option<&str>,
+    field: &str,
+    held: &[(&str, &str)],
+) -> Exchange {
     let options: Vec<Value> = held
         .iter()
         .map(|(id, name)| json!({"id":id,"name":name,"color":"GRAY","description":""}))
         .collect();
-    graphql(&json!({"data":{"addProjectV2ItemById":{"item":{
-        "id":"PVTI_item",
-        "project":{"field":{"id":field,"options":options}}
-    }}}}))
+    let items: Vec<Value> = item
+        .into_iter()
+        .map(|id| json!({"id":id,"project":{"id":"PVT_work"}}))
+        .collect();
+    graphql(&json!({"data":{
+        "repository":{"issue":{"id":node,"projectItems":{"nodes":items}}},
+        "node":{"field":{"id":field,"options":options}}
+    }}))
+}
+
+fn add() -> Exchange {
+    graphql(
+        &json!({"data":{"addProjectV2ItemById":{"item":{"id":"PVTI_item"}}}}),
+    )
 }
 
 fn set() -> Exchange {
@@ -228,13 +243,12 @@ async fn a_new_issue_on_a_board_gets_its_kind_as_the_issue_type_and_its_stage_an
         not_on_board("I_made"),
         rest(MADE, &made),
         not_on_board("I_made"),
-        rest(MADE, &made),
-        added("PVTSSF_stage", &stages()),
+        found("I_made", None, "PVTSSF_priority", &priorities()),
+        add(),
         set(),
         rest(MADE, &made),
-        values("I_made", &[("Stage", "build")]),
-        rest(MADE, &made),
-        added("PVTSSF_priority", &priorities()),
+        values("I_made", &[("Priority", "normal")]),
+        found("I_made", Some("PVTI_item"), "PVTSSF_stage", &stages()),
         set(),
         rest(MADE, &made),
         values("I_made", &[("Stage", "build"), ("Priority", "normal")]),
@@ -254,23 +268,21 @@ async fn a_new_issue_on_a_board_gets_its_kind_as_the_issue_type_and_its_stage_an
     );
     assert_eq!(bodies[1]["type"], "Task");
     assert_eq!(bodies[1]["labels"], json!([]));
-    assert_eq!(
-        bodies[4]["variables"],
-        json!({"board":"PVT_work","content":"I_made","field":"Stage"})
-    );
+    assert_eq!(bodies[4]["variables"]["field"], "Priority");
     assert_eq!(
         bodies[5]["variables"],
-        json!({"board":"PVT_work","item":"PVTI_item","field":"PVTSSF_stage","option":"s3"})
+        json!({"board":"PVT_work","content":"I_made"})
     );
     assert_eq!(
-        bodies[7]["variables"],
-        json!({"board":"PVT_work","content":"I_made","field":"Priority"})
-    );
-    assert_eq!(
-        bodies[8]["variables"],
+        bodies[6]["variables"],
         json!({"board":"PVT_work","item":"PVTI_item","field":"PVTSSF_priority","option":"p2"})
     );
-    assert_eq!(bodies.len(), 10);
+    assert_eq!(bodies[8]["variables"]["field"], "Stage");
+    assert_eq!(
+        bodies[9]["variables"],
+        json!({"board":"PVT_work","item":"PVTI_item","field":"PVTSSF_stage","option":"s3"})
+    );
+    assert_eq!(bodies.len(), 11);
     Ok(())
 }
 
@@ -281,8 +293,7 @@ async fn a_move_to_a_stage_on_a_board_sets_the_boards_stage_field_and_adds_no_la
     let (base, served) = exchanges(vec![
         rest(ISSUE, &observed),
         values("I_test", &[("Stage", "spec")]),
-        rest(ISSUE, &observed),
-        added("PVTSSF_stage", &stages()),
+        found("I_test", Some("PVTI_item"), "PVTSSF_stage", &stages()),
         set(),
         rest(ISSUE, &observed),
         values("I_test", &[("Stage", "build")]),
@@ -321,7 +332,7 @@ async fn a_move_to_a_stage_on_a_board_sets_the_boards_stage_field_and_adds_no_la
         bodies,
         [
             json!({"query":bodies[0]["query"],"variables":{"ids":["I_test"]}}),
-            json!({"query":bodies[1]["query"],"variables":{"board":"PVT_work","content":"I_test","field":"Stage"}}),
+            json!({"query":bodies[1]["query"],"variables":{"owner":"owner","name":"work","number":146,"board":"PVT_work","field":"Stage"}}),
             json!({"query":bodies[2]["query"],"variables":{"board":"PVT_work","item":"PVTI_item","field":"PVTSSF_stage","option":"s3"}}),
             json!({"query":bodies[3]["query"],"variables":{"ids":["I_test"]}}),
         ]

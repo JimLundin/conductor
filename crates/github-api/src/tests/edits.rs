@@ -33,11 +33,11 @@ fn observed(labels: &[&str], body: &str) -> Value {
 fn native(labels: &[&str], body: &str) -> NativeIssue {
     NativeIssue {
         title: String::from("Native issue"),
+        issue_type: None,
         body: String::from(body),
         labels: labels.iter().copied().map(String::from).collect(),
         open: true,
         reason: None,
-        issue_type: None,
         board: BTreeMap::new(),
     }
 }
@@ -71,15 +71,19 @@ fn move_to(stage: &str) -> Vec<Mutation> {
     ])
 }
 
-struct Editor {
+pub(super) struct Editor {
     _dir: tempfile::TempDir,
-    operations: Operations,
+    pub(super) operations: Operations,
     registry: Registry,
     backends: Backends,
 }
 
 impl Editor {
     fn new(base: &str) -> anyhow::Result<Self> {
+        Self::with(tracker(base)?)
+    }
+
+    pub(super) fn with(tracker: crate::Tracker) -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
         let operations = Operations::adopt(dir.path(), || Ok([7; 32]))?;
         let selection = super::selection("owner/work");
@@ -94,7 +98,7 @@ impl Editor {
                     ],
                     credential: CredentialState::Available,
                 },
-                Arc::new(tracker(base)?),
+                Arc::new(tracker),
             )
             .map_err(|refusal| anyhow::anyhow!("{refusal:?}"))?;
         Ok(Self {
@@ -108,7 +112,7 @@ impl Editor {
         })
     }
 
-    async fn edit(
+    pub(super) async fn edit(
         &self,
         handle: Handle,
         seen: &NativeIssue,

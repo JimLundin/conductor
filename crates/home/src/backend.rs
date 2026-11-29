@@ -434,13 +434,5 @@ fn with_host_data<'a>(
     }
 }
 
-#[must_use]
-pub fn configuration_query(args: &[String]) -> bool {
-    requested(args).is_some()
-        || access_requested(args).is_some()
-        || board_requested(args).is_some()
-        || issue_query(args).is_some()
-}
-
 mod query;
 pub use query::{IssueQuery, issue_query};
