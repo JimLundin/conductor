@@ -534,3 +534,137 @@ fn a_blocker_in_another_project_s_own_review_status_lets_work_start()
     assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
     Ok(())
 }
+
+fn milestones(root: &Path) -> std::io::Result<serde_json::Value> {
+    Ok(serde_json::from_str(&home(
+        root,
+        &["milestone", "list", "notes"],
+    )?)?)
+}
+
+fn titles(listed: &serde_json::Value) -> Vec<String> {
+    listed["milestones"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|milestone| milestone["title"].as_str())
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn a_new_milestone_is_a_file_under_its_project_s_milestones_and_lists_from_there()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-new", &notes_project())?;
+    let root = &scratch.0;
+
+    home(root, &["milestone", "new", "notes", "1. Tables"])?;
+
+    let folder = root.join("issues").join(PROJECT).join("milestones");
+    let files: Vec<String> = fs::read_dir(&folder)?
+        .map(|entry| entry.map(|found| found.file_name()))
+        .map(|name| name.map(|text| text.to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    assert!(
+        matches!(files.as_slice(), [file] if file.len() == "0v29xv1q.md".len()
+            && Path::new(file).extension().is_some_and(|ext| ext == "md")),
+        "{files:?}"
+    );
+    assert_eq!(
+        milestones(root)?,
+        serde_json::json!({"milestones": [{
+            "title": "1. Tables",
+            "due": null,
+            "state": "open",
+            "description": "",
+        }]})
+    );
+    assert_eq!(git(root, &["status", "--porcelain"])?, "");
+    assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
+    Ok(())
+}
+
+#[test]
+fn milestones_list_by_due_date_then_by_title() -> std::io::Result<()> {
+    let scratch = committed_home("milestone-order", &notes_project())?;
+    let root = &scratch.0;
+
+    home(root, &["milestone", "new", "notes", "2. Loading"])?;
+    home(root, &["milestone", "new", "notes", "1. Tables"])?;
+    home(
+        root,
+        &["milestone", "new", "notes", "3. Sound", "due=2026-12-01"],
+    )?;
+
+    assert_eq!(
+        titles(&milestones(root)?),
+        ["3. Sound", "1. Tables", "2. Loading"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_closed_milestone_shows_its_state_due_date_and_description()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-close", &notes_project())?;
+    let root = &scratch.0;
+    let description = root.join("beta.md");
+    fs::write(&description, "The tables load from the disc.\n")?;
+    let file = description.to_string_lossy().into_owned();
+
+    home(
+        root,
+        &[
+            "milestone",
+            "new",
+            "notes",
+            "Beta",
+            "due=2026-12-01",
+            "--file",
+            &file,
+        ],
+    )?;
+    home(
+        root,
+        &["milestone", "close", "notes", "Beta", "Every table loads"],
+    )?;
+
+    let shown: serde_json::Value = serde_json::from_str(&home(
+        root,
+        &["milestone", "show", "notes", "Beta"],
+    )?)?;
+    assert_eq!(
+        shown,
+        serde_json::json!({
+            "title": "Beta",
+            "due": "2026-12-01",
+            "state": "closed",
+            "description": "The tables load from the disc.",
+        })
+    );
+    assert_eq!(
+        git(root, &["log", "-1", "--format=%s"])?,
+        "Close milestone Beta: Every table loads"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_milestone_named_by_a_title_the_project_lacks_is_refused_naming_its_milestones()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-unknown", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+
+    let (succeeded, said) =
+        ran(root, &["milestone", "show", "notes", "Gamma"])?;
+    assert!(!succeeded, "{said}");
+    assert_eq!(
+        said,
+        "home: notes has no milestone \"Gamma\"; its milestones are \"Beta\"\n"
+    );
+    let (twice, again) = ran(root, &["milestone", "new", "notes", "Beta"])?;
+    assert!(!twice, "{again}");
+    assert_eq!(again, "home: notes already has a milestone \"Beta\"\n");
+    Ok(())
+}

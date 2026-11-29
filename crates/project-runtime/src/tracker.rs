@@ -12,11 +12,12 @@ use home::issue::storage::ReadHome;
 use home::issue::{
     IssueListing, IssueReading, IssueState, Lookup, ReadFailure, ReadMode,
 };
+use home::milestone::{Milestone, Record};
 use home::operations::Handle;
 use home::project::Project;
 use home::tracker::{self, Tracker};
-use home::{IssueId, IssueKey, ProjectId};
-use home_store::{CanvasStore, Kept, Memory, Putting, StoreError};
+use home::{IssueId, IssueKey, ProjectId, Slug};
+use home_store::{CanvasStore, Kept, Memory, Putting, StoreError, Wrote};
 
 use crate::issues::IssueCache;
 use crate::operations::Operations;
@@ -456,6 +457,65 @@ async fn edited(
         )
         .await?;
     Ok(issue.id)
+}
+
+impl Trackers {
+    pub async fn milestones(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<Record>, String> {
+        match self.selected(project)? {
+            Selected::Markdown => self.markdown.milestones(project).await,
+            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
+    pub async fn open_milestone(
+        &mut self,
+        project: ProjectId,
+        slug: Slug,
+        milestone: &Milestone,
+    ) -> Result<Wrote, String> {
+        match self.selected(project)? {
+            Selected::Markdown => {
+                self.markdown.open(project, slug, milestone).await
+            }
+            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
+    pub async fn save_milestone(
+        &mut self,
+        project: ProjectId,
+        record: &Record,
+    ) -> Result<Wrote, String> {
+        match self.selected(project)? {
+            Selected::Markdown => self.markdown.save(project, record).await,
+            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
+    #[must_use]
+    pub fn touches_milestone(
+        &self,
+        project: ProjectId,
+        key: &str,
+    ) -> Vec<String> {
+        if self.markdown(project) {
+            self.markdown.touches_milestone(project, key)
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+impl Configured {
+    fn no_milestones(&self) -> String {
+        format!("the tracker of {} keeps no milestones yet", self.name)
+    }
 }
 
 fn unavailable(reason: impl Into<String>) -> StoreError {

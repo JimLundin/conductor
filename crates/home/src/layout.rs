@@ -12,6 +12,8 @@ pub const ISSUES: &str = "issues";
 
 pub const PROJECTS: &str = "projects";
 
+pub const MILESTONES: &str = "milestones";
+
 pub const RETIRED: [&str; 2] = ["docs/agents/flow.toml", "projects/"];
 
 #[must_use]
@@ -30,6 +32,21 @@ pub fn project(id: &str) -> String {
 #[must_use]
 pub fn issues(of: &ProjectId) -> String {
     format!("{ISSUES}/{of}")
+}
+
+#[must_use]
+pub fn issue_folder(name: &str, folder: bool) -> bool {
+    folder && name != MILESTONES
+}
+
+#[must_use]
+pub fn milestones(of: &ProjectId) -> String {
+    format!("{}/{MILESTONES}", issues(of))
+}
+
+#[must_use]
+pub fn milestone_file(of: &ProjectId, slug: &crate::Slug) -> String {
+    format!("{}/{slug}.md", milestones(of))
 }
 
 #[must_use]

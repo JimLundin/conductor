@@ -65,6 +65,16 @@ pub const USAGE: &str = "usage: home <command>, from anywhere in the home
       Adds an item to the checklist.
   home issue checklist <project> <id> check|uncheck|remove <n>
       Checks, unchecks or removes the checklist's nth item, from 1.
+  home milestone list <project>
+      Lists the project's milestones as JSON, by due date and then by
+      title, each with its title, due date, state and description.
+  home milestone new <project> <title> [due=<YYYY-MM-DD>] [--file <path>]
+      Opens a milestone of the project, with the file's text as its
+      description. Give the title as one argument.
+  home milestone show <project> <title>
+      Prints the project's milestone of that title as JSON.
+  home milestone close <project> <title> <reason>...
+      Closes the milestone, recording the reason in the home's history.
   home canvas put <project> <id> <name> [--file <path>]
       Writes the issue's canvas of that name, in place of any written
       before, from the file's JSON or else stdin's, dated and signed.

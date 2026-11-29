@@ -20,6 +20,7 @@ use project_runtime::tracker::{self, Canvases};
 #[cfg(test)]
 mod edited;
 mod local;
+mod milestones;
 mod operations;
 mod project;
 mod resolve;
@@ -39,8 +40,9 @@ fn main() -> ExitCode {
 }
 
 fn answered(home: &Path, args: &[String]) -> (String, u8) {
-    if let Some(answer) =
-        tracking::answer(home, args).or_else(|| project::answer(home, args))
+    if let Some(answer) = tracking::answer(home, args)
+        .or_else(|| project::answer(home, args))
+        .or_else(|| milestones::answer(home, args))
     {
         return answer;
     }

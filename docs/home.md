@@ -132,6 +132,13 @@ a clone in `<data>/home-repo`.
   `docs/agents/flow.toml` or `projects/`.
 - **`issues/<id>/<issue>.md`**: one file per Markdown tracker issue, with
   the issue's canvases in `issues/<id>/<issue>/`.
+- **`issues/<id>/milestones/<slug>.md`**: one file per milestone of a
+  Markdown tracker project, named by a slug minted as issue ids are. Its
+  front matter holds the `title`, the `state` (`open` or `closed`) and an
+  optional `due` date; its body is the description. `home milestone list`
+  prints a project's milestones in the JSON shape every tracker shares,
+  by due date and then by title; a milestone's close reason goes in the
+  commit that closes it.
 - **The shared `AGENTS.md`** holds the rules for every session. The
   profiles' checks and configs are a project of their own, `standards`,
   whose table lists the profiles it `provides`.

@@ -15,6 +15,7 @@ mod id;
 pub mod instructions;
 pub mod issue;
 pub mod layout;
+pub mod milestone;
 pub mod operations;
 mod prelude;
 pub mod project;

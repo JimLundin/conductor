@@ -439,25 +439,33 @@ impl Listing {
 
 const LOCAL_ID_EPOCH: UnixSecs = UnixSecs(1_767_225_600);
 
+pub(crate) fn slugs(
+    now: UnixSecs,
+    draws: &crate::Draws,
+) -> impl Iterator<Item = Slug> + '_ {
+    let elapsed = now
+        .0
+        .checked_sub(LOCAL_ID_EPOCH.0)
+        .filter(|seconds| *seconds < (1 << 30));
+    elapsed.into_iter().flat_map(move |seconds| {
+        draws
+            .iter()
+            .map(move |draw| Slug::new((seconds << 10) | (draw & 1023)))
+    })
+}
+
 #[must_use]
 pub fn fresh(
     home: &Snapshot,
     now: UnixSecs,
     draws: &crate::Draws,
 ) -> Option<IssueId> {
-    let seconds = now
-        .0
-        .checked_sub(LOCAL_ID_EPOCH.0)
-        .filter(|seconds| *seconds < (1 << 30))?;
-    draws
-        .iter()
-        .map(|draw| IssueId::of(&Slug::new((seconds << 10) | (draw & 1023))))
-        .find(|id| {
-            home.records().iter().all(|record| match record {
-                Ok(observation) => observation.id() != id,
-                Err(problem) => problem.record != id.to_string(),
-            })
+    slugs(now, draws).map(|slug| IssueId::of(&slug)).find(|id| {
+        home.records().iter().all(|record| match record {
+            Ok(observation) => observation.id() != id,
+            Err(problem) => problem.record != id.to_string(),
         })
+    })
 }
 
 fn invalid(file: &File, problem: Problem) -> Result<Observation, Problem> {

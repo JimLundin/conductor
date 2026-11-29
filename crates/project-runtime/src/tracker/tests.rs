@@ -130,10 +130,7 @@ fn unmapped(_: &Path, _: &Snapshot, _: &Project) -> Result<Connection, String> {
     Err(String::from("unknown field `colour`"))
 }
 
-fn followed(
-    home_store: Box<dyn CanvasStore + Send + Sync>,
-    connect: super::Connect,
-) -> Trackers {
+fn followed(home_store: home_store::Kept, connect: super::Connect) -> Trackers {
     let mut trackers =
         Trackers::new(PathBuf::from("data"), home_store, connect);
     trackers.follow(&home());

@@ -4,14 +4,18 @@ use home::canvas::{
     Broken, CanvasEntry, CanvasError, CanvasFile, CanvasKey, CanvasName, Held,
     Stray,
 };
-use home::{IssueId, ProjectId};
+use home::milestone::{Milestone, Record};
+use home::{IssueId, ProjectId, Slug};
 
-use crate::{CanvasStore, Putting, StoreError, Wrote};
+use crate::{
+    CanvasStore, Keeping, MilestoneStore, Putting, Reading, StoreError, Wrote,
+};
 
 #[derive(Debug, Default)]
 pub struct Memory {
     issues: BTreeMap<(ProjectId, IssueId), Folder>,
     strays: Vec<Stray>,
+    milestones: BTreeMap<(ProjectId, String), Milestone>,
 }
 
 #[derive(Debug, Default)]
@@ -128,6 +132,47 @@ impl CanvasStore for Memory {
         Box::pin(async move {
             self.keep(key, file);
             Ok(Wrote::default())
+        })
+    }
+}
+
+impl MilestoneStore for Memory {
+    fn milestones(&self, project: ProjectId) -> Reading<'_> {
+        let held = self
+            .milestones
+            .range((project, String::new())..)
+            .take_while(|((of, _), _)| *of == project)
+            .map(|((_, key), milestone)| Record {
+                key: key.clone(),
+                milestone: milestone.clone(),
+            })
+            .collect();
+        Box::pin(async move { Ok(held) })
+    }
+
+    fn open<'a>(
+        &'a mut self,
+        project: ProjectId,
+        slug: Slug,
+        milestone: &'a Milestone,
+    ) -> Keeping<'a> {
+        self.milestones
+            .insert((project, slug.to_string()), milestone.clone());
+        Box::pin(async { Ok(Wrote::default()) })
+    }
+
+    fn save<'a>(
+        &'a mut self,
+        project: ProjectId,
+        record: &'a Record,
+    ) -> Keeping<'a> {
+        let kept = self
+            .milestones
+            .get_mut(&(project, record.key.clone()))
+            .map(|milestone| *milestone = record.milestone.clone());
+        Box::pin(async move {
+            kept.map(|()| Wrote::default())
+                .ok_or_else(|| format!("no milestone {} to save", record.key))
         })
     }
 }

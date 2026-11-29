@@ -7,8 +7,11 @@ use home::canvas::{
     StrayReason,
 };
 use home::layout;
-use home::{IssueId, ProjectId};
-use home_store::{CanvasStore, Putting, StoreError, Wrote};
+use home::milestone::{self, Milestone, Record};
+use home::{IssueId, ProjectId, Slug, TrackerId as _};
+use home_store::{
+    CanvasStore, Keeping, MilestoneStore, Putting, Reading, StoreError, Wrote,
+};
 
 const SUFFIX: &str = ".json";
 
@@ -97,7 +100,11 @@ impl FolderStore {
     fn keys(&self, project: ProjectId) -> Result<Held<CanvasKey>, StoreError> {
         let folder = layout::issues(&project);
         let mut held = Held::default();
-        for found in self.found(&folder)?.into_iter().filter(|f| f.folder) {
+        for found in self
+            .found(&folder)?
+            .into_iter()
+            .filter(|f| layout::issue_folder(&f.name, f.folder))
+        {
             let Some(issue) =
                 unsegment(&found.name).filter(|id| segment(id) == found.name)
             else {
@@ -241,6 +248,82 @@ impl CanvasStore for FolderStore {
 
     fn touches(&self, key: &CanvasKey) -> Vec<String> {
         Vec::from([Self::place(key)])
+    }
+}
+
+impl FolderStore {
+    fn kept(&self, project: ProjectId) -> Result<Vec<Record>, String> {
+        let folder = layout::milestones(&project);
+        let mut held = Vec::new();
+        for found in self.found(&folder).map_err(|error| error.to_string())? {
+            let place = format!("{folder}/{}", found.name);
+            let slug = found
+                .name
+                .strip_suffix(".md")
+                .and_then(Slug::read)
+                .filter(|_| !found.folder)
+                .ok_or_else(|| format!("{place}: isn't a milestone file"))?;
+            let text = fs::read_to_string(self.root.join(&place))
+                .map_err(|error| format!("{place}: {error}"))?;
+            held.push(Record {
+                key: slug.to_string(),
+                milestone: milestone::decode(&text)
+                    .map_err(|reason| format!("{place}: {reason}"))?,
+            });
+        }
+        Ok(held)
+    }
+
+    fn written(
+        &self,
+        project: ProjectId,
+        slug: Slug,
+        milestone: &Milestone,
+    ) -> Result<Wrote, String> {
+        let place = layout::milestone_file(&project, &slug);
+        let path = self.root.join(&place);
+        fs::create_dir_all(self.root.join(layout::milestones(&project)))
+            .and_then(|()| fs::write(&path, milestone::encode(milestone)))
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(Wrote {
+            home_file: Some(place),
+        })
+    }
+}
+
+impl MilestoneStore for FolderStore {
+    fn milestones(&self, project: ProjectId) -> Reading<'_> {
+        let held = self.kept(project);
+        Box::pin(async move { held })
+    }
+
+    fn open<'a>(
+        &'a mut self,
+        project: ProjectId,
+        slug: Slug,
+        milestone: &'a Milestone,
+    ) -> Keeping<'a> {
+        Box::pin(async move { self.written(project, slug, milestone) })
+    }
+
+    fn save<'a>(
+        &'a mut self,
+        project: ProjectId,
+        record: &'a Record,
+    ) -> Keeping<'a> {
+        Box::pin(async move {
+            let slug = Slug::read(&record.key).ok_or_else(|| {
+                format!("{:?} isn't a milestone slug", record.key)
+            })?;
+            self.written(project, slug, &record.milestone)
+        })
+    }
+
+    fn touches_milestone(&self, project: ProjectId, key: &str) -> Vec<String> {
+        Slug::read(key)
+            .map(|slug| layout::milestone_file(&project, &slug))
+            .into_iter()
+            .collect()
     }
 }
 
