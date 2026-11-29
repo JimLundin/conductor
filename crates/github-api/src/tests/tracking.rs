@@ -98,7 +98,8 @@ pub(super) fn tracker(base: &str) -> anyhow::Result<Tracker> {
         home::flow::load(include_str!("../../../home/src/flow/test-flow.toml"))
             .map_err(anyhow::Error::msg)?;
     let config =
-        github::configuration::load("", &flow).map_err(anyhow::Error::msg)?;
+        github::configuration::load("", &flow, home::ProjectId::new(1))
+            .map_err(anyhow::Error::msg)?;
     Ok(client.tracker(
         flow,
         config,

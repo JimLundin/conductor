@@ -106,12 +106,14 @@ impl Labels {
         findings: &mut Findings,
     ) -> String {
         if let Some(status) = self.managed.get(home::issue::STATUS) {
-            let expected =
-                match flow.status(status).map(|declared| declared.role) {
-                    Some(Role::Terminal) => Some("completed"),
-                    Some(Role::Dropped) => Some("not_planned"),
-                    _ => None,
-                };
+            let expected = match flow
+                .status(config.project, status)
+                .map(|declared| declared.role)
+            {
+                Some(Role::Terminal) => Some("completed"),
+                Some(Role::Dropped) => Some("not_planned"),
+                _ => None,
+            };
             if expected.is_none() != record.open {
                 let state = if record.open { "open" } else { "closed" };
                 findings.error(format!("status label {status:?} conflicts with native {state} state"));

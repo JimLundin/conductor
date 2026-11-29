@@ -115,7 +115,7 @@ impl Canvases {
             .tracker
             .clone()
             .ok_or_else(|| String::from("the project has no tracker"))?;
-        let mapping = github::configuration::load("", &flow)?;
+        let mapping = github::configuration::load("", &flow, project)?;
         Ok(Self {
             data: data.to_path_buf(),
             project,

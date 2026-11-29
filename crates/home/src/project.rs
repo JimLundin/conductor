@@ -3,6 +3,7 @@ use alloc::string::ToString;
 use serde::Deserialize;
 use toml::Value;
 
+use crate::flow::Board;
 use crate::layout::{Layout, PROJECT_FILE};
 use crate::prelude::*;
 
@@ -36,6 +37,7 @@ struct File {
 pub struct Listing {
     pub projects: Vec<Project>,
     pub problems: Vec<String>,
+    pub boards: Vec<Board>,
 }
 
 #[must_use]
@@ -58,17 +60,31 @@ pub fn listed(folders: Vec<(String, Result<String, String>)>) -> Listing {
 #[must_use]
 pub fn tabled(tables: Vec<(String, Value)>) -> Listing {
     let layout = Layout::HomeFile;
-    unique(
+    let mut boards = Vec::new();
+    let mut listing = unique(
         layout,
         tables
             .into_iter()
             .map(|(key, value)| {
-                table(&key, value).map_err(|problem| {
-                    format!("{}: {problem}", layout.project(&key))
-                })
+                table(&key, value)
+                    .map(|(project, board)| {
+                        boards.extend(board);
+                        project
+                    })
+                    .map_err(|problem| {
+                        format!("{}: {problem}", layout.project(&key))
+                    })
             })
             .collect(),
-    )
+    );
+    boards.retain(|board: &Board| {
+        listing
+            .projects
+            .iter()
+            .any(|project| project.id == board.project)
+    });
+    listing.boards = boards;
+    listing
 }
 
 fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
@@ -102,6 +118,7 @@ fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
     Listing {
         projects: unique,
         problems,
+        boards: Vec::new(),
     }
 }
 
@@ -119,16 +136,31 @@ pub fn parse(folder: &str, text: &str) -> Result<Project, String> {
     project(id, file)
 }
 
-fn table(key: &str, value: Value) -> Result<Project, String> {
+fn table(
+    key: &str,
+    mut value: Value,
+) -> Result<(Project, Option<Board>), String> {
     let id = ProjectId::parse(key).ok_or_else(|| {
         String::from("the table's key is not a project id of 6 base 32 digits")
     })?;
+    let board = value
+        .as_table_mut()
+        .and_then(|table| table.remove("status"))
+        .map(|statuses| match statuses {
+            Value::Array(entries) => crate::flow::project_board(entries),
+            _ => Err(String::from("status is not a list of statuses")),
+        })
+        .transpose()?
+        .map(|statuses| Board {
+            project: id,
+            statuses,
+        });
     let file = File::deserialize(value)
         .map_err(|err| err.to_string().trim_end().replace('\n', ", "))?;
     file.backends
         .validate()
         .map_err(|problem| format!("{problem:?}"))?;
-    project(id, file)
+    project(id, file).map(|read| (read, board))
 }
 
 fn project(id: ProjectId, file: File) -> Result<Project, String> {

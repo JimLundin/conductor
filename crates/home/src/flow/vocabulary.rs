@@ -5,12 +5,14 @@ use alloc::vec::Vec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::issue::Datum;
+use crate::ProjectId;
+use crate::issue::{Datum, Issue};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Flow {
     pub default_kind: String,
-    pub statuses: Vec<Status>,
+    pub default_board: Vec<Status>,
+    pub boards: Vec<Board>,
     pub fields: Vec<Field>,
     pub kinds: Vec<Kind>,
     pub relations: Vec<Relation>,
@@ -23,7 +25,28 @@ pub struct Flow {
 pub struct Status {
     pub name: String,
     pub role: Role,
-    pub colour: Option<String>,
+    pub colour: Option<Colour>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Board {
+    pub project: ProjectId,
+    pub statuses: Vec<Status>,
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Colour {
+    Gray,
+    Blue,
+    Green,
+    Yellow,
+    Orange,
+    Red,
+    Pink,
+    Purple,
 }
 
 #[derive(
@@ -261,8 +284,32 @@ impl Flow {
     }
 
     #[must_use]
-    pub fn status(&self, name: &str) -> Option<&Status> {
-        self.statuses.iter().find(|status| status.name == name)
+    pub fn board(&self, project: ProjectId) -> &[Status] {
+        self.boards
+            .iter()
+            .find(|board| board.project == project)
+            .map_or(&self.default_board, |board| &board.statuses)
+    }
+
+    #[must_use]
+    pub fn status(&self, project: ProjectId, name: &str) -> Option<&Status> {
+        self.board(project)
+            .iter()
+            .find(|status| status.name == name)
+    }
+
+    #[must_use]
+    pub fn role(&self, issue: &Issue) -> Option<Role> {
+        self.status(issue.project, &issue.status)
+            .map(|status| status.role)
+    }
+
+    #[must_use]
+    pub fn holding(&self, project: ProjectId, role: Role) -> Option<&str> {
+        self.board(project)
+            .iter()
+            .find(|status| status.role == role)
+            .map(|status| status.name.as_str())
     }
 
     #[must_use]

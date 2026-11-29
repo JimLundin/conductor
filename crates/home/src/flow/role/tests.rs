@@ -20,14 +20,15 @@ fn renamed() -> Flow {
 fn renamed_from(written: &str) -> Flow {
     let mut flow = load(written).unwrap_or_else(|_| Flow {
         default_kind: String::new(),
-        statuses: Vec::new(),
+        default_board: Vec::new(),
+        boards: Vec::new(),
         fields: Vec::new(),
         kinds: Vec::new(),
         relations: Vec::new(),
         stages: Vec::new(),
         rules: Vec::new(),
     });
-    for status in &mut flow.statuses {
+    for status in &mut flow.default_board {
         status.name = text(match status.role {
             Role::Idle => "backlog",
             Role::Startable => "queued",
@@ -37,7 +38,7 @@ fn renamed_from(written: &str) -> Flow {
             Role::Dropped => "abandoned",
         });
     }
-    flow.statuses.push(Status {
+    flow.default_board.push(Status {
         name: text("pairing"),
         role: Role::Active,
         colour: None,
@@ -85,7 +86,7 @@ fn issue(id: IssueId, status: &str) -> Issue {
 
 #[test]
 fn a_new_issue_opens_in_the_first_idle_status() {
-    assert_eq!(opening(&renamed()), Some("backlog"));
+    assert_eq!(opening(&renamed(), ProjectId::new(1)), Some("backlog"));
 }
 
 #[test]

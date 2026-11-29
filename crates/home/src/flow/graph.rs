@@ -84,7 +84,7 @@ pub fn validate(flow: &Flow, issue: &Issue) -> Result<(), Problem> {
     if flow.kind(&issue.kind).is_none() {
         return Err(fail(KIND, format!("no kind is called {:?}", issue.kind)));
     }
-    if flow.status(&issue.status).is_none() {
+    if flow.status(issue.project, &issue.status).is_none() {
         return Err(fail(
             STATUS,
             format!("no status is called {:?}", issue.status),

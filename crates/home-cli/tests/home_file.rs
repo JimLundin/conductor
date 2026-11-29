@@ -312,3 +312,224 @@ fn a_markdown_issue_s_canvas_is_kept_in_its_folder_under_issues()
     assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
     Ok(())
 }
+
+const ROOT: &str = "e22b7f7b2976650400965d4147ba771675f96076";
+
+fn board(project: &str, statuses: &[(&str, &str, &str)]) -> String {
+    statuses
+        .iter()
+        .map(|(name, role, colour)| {
+            format!(
+                "\n[[projects.{project}.status]]\nname = \"{name}\"\nrole = \"{role}\"\ncolour = \"{colour}\"\n"
+            )
+        })
+        .collect::<Vec<String>>()
+        .concat()
+}
+
+fn rounds_board(project: &str) -> String {
+    board(
+        project,
+        &[
+            ("open", "idle", "gray"),
+            ("ready", "startable", "blue"),
+            ("in-round", "active", "yellow"),
+            ("checking", "review", "purple"),
+            ("done", "terminal", "green"),
+            ("dropped", "dropped", "gray"),
+        ],
+    )
+}
+
+fn app_project() -> String {
+    format!(
+        "\n[projects.{CHECKED_OUT}]\nname = \"app\"\ntitle = \"App\"\nroot = \"{ROOT}\"\n"
+    )
+}
+
+fn opened_in(root: &Path, project: &str) -> std::io::Result<String> {
+    let said = home(root, &["issue", "new", project, "task", "First"])?;
+    Ok(said
+        .trim_end()
+        .strip_prefix(&format!("wrote {project} "))
+        .unwrap_or_default()
+        .to_owned())
+}
+
+fn status_of(root: &Path, project: &str, id: &str) -> std::io::Result<String> {
+    let shown: serde_json::Value =
+        serde_json::from_str(&home(root, &["issue", "show", project, id])?)?;
+    Ok(shown["record"]["state"]["Valid"]["issue"]["status"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned())
+}
+
+#[test]
+fn a_project_s_own_board_accepts_its_status_and_a_default_board_project_refuses_it_naming_its_board()
+-> std::io::Result<()> {
+    let scratch = committed_home(
+        "own-board",
+        &format!(
+            "{}{}{}",
+            notes_project(),
+            rounds_board(PROJECT),
+            app_project()
+        ),
+    )?;
+    let root = &scratch.0;
+    let notes = opened_in(root, "notes")?;
+    let app = opened_in(root, "app")?;
+
+    home(
+        root,
+        &["issue", "move", "notes", &notes, "status", "in-round"],
+    )?;
+    assert_eq!(status_of(root, "notes", &notes)?, "in-round");
+    let (succeeded, said) =
+        ran(root, &["issue", "move", "app", &app, "status", "in-round"])?;
+    assert!(!succeeded, "{said}");
+    assert!(
+        said.contains(
+            "no status is called in-round; its project's board has open, ready, active, review, done, dropped"
+        ),
+        "{said}"
+    );
+    assert_eq!(status_of(root, "app", &app)?, "open");
+    Ok(())
+}
+
+#[test]
+fn a_board_with_no_terminal_status_fails_check_naming_the_project_and_the_role()
+-> std::io::Result<()> {
+    let scratch = committed_home(
+        "no-terminal",
+        &format!(
+            "{}{}",
+            notes_project(),
+            board(
+                PROJECT,
+                &[
+                    ("open", "idle", "gray"),
+                    ("ready", "startable", "blue"),
+                    ("active", "active", "yellow"),
+                    ("review", "review", "purple"),
+                    ("dropped", "dropped", "gray"),
+                ],
+            )
+        ),
+    )?;
+
+    let (succeeded, said) = ran(&scratch.0, &["check"])?;
+    assert!(!succeeded, "{said}");
+    assert!(
+        said.contains(&format!(
+            "home.toml [projects.{PROJECT}]: status: no status has the role \"terminal\""
+        )),
+        "{said}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_status_coloured_amber_fails_check_listing_github_s_eight_colours()
+-> std::io::Result<()> {
+    let scratch = committed_home(
+        "amber",
+        &format!(
+            "{}{}",
+            notes_project(),
+            rounds_board(PROJECT).replace("yellow", "amber")
+        ),
+    )?;
+
+    let (succeeded, said) = ran(&scratch.0, &["check"])?;
+    assert!(!succeeded, "{said}");
+    assert!(said.contains("amber"), "{said}");
+    assert!(
+        said.contains(
+            "`gray`, `blue`, `green`, `yellow`, `orange`, `red`, `pink`, `purple`"
+        ),
+        "{said}"
+    );
+    Ok(())
+}
+
+#[test]
+fn after_a_board_drops_review_check_names_every_issue_still_in_review()
+-> std::io::Result<()> {
+    let scratch = committed_home("dropped-review", &notes_project())?;
+    let root = &scratch.0;
+    let first = opened_in(root, "notes")?;
+    let second = opened_in(root, "notes")?;
+    let left = opened_in(root, "notes")?;
+    for id in [&first, &second] {
+        home(root, &["issue", "move", "notes", id, "status", "review"])?;
+    }
+    let without_review = board(
+        PROJECT,
+        &[
+            ("open", "idle", "gray"),
+            ("ready", "startable", "blue"),
+            ("active", "active", "yellow"),
+            ("checking", "review", "purple"),
+            ("done", "terminal", "green"),
+            ("dropped", "dropped", "gray"),
+        ],
+    );
+    fs::write(
+        root.join("home.toml"),
+        home_file(&format!("{}{without_review}", notes_project())),
+    )?;
+
+    let (succeeded, said) = ran(root, &["check"])?;
+    assert!(!succeeded, "{said}");
+    for id in [&first, &second] {
+        assert!(
+            said.contains(&format!(
+                "error  notes {id}  status: no status is called \"review\"\n"
+            )),
+            "{said}"
+        );
+    }
+    assert!(!said.contains(&left), "{said}");
+    Ok(())
+}
+
+#[test]
+fn a_blocker_in_another_project_s_own_review_status_lets_work_start()
+-> std::io::Result<()> {
+    let scratch = committed_home(
+        "blocker",
+        &format!(
+            "{}{}{}",
+            notes_project(),
+            rounds_board(PROJECT),
+            app_project()
+        ),
+    )?;
+    let root = &scratch.0;
+    let blocker = opened_in(root, "notes")?;
+    let work = opened_in(root, "app")?;
+    home(
+        root,
+        &["issue", "move", "notes", &blocker, "status", "checking"],
+    )?;
+    home(
+        root,
+        &[
+            "issue",
+            "set",
+            "app",
+            &work,
+            &format!("blocked_by=notes {blocker}"),
+        ],
+    )?;
+
+    let said =
+        home(root, &["issue", "move", "app", &work, "status", "active"])?;
+    assert!(!said.contains("Work starts once"), "{said}");
+    assert_eq!(status_of(root, "app", &work)?, "active");
+    assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
+    Ok(())
+}

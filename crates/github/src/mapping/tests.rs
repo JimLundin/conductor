@@ -38,7 +38,8 @@ fn read(input: Record, options: &str) -> Result<Observation, String> {
     let flow = home::flow::load(include_str!(
         "../../../home/src/flow/test-flow.toml"
     ))?;
-    let config = crate::configuration::load(options, &flow)?;
+    let config =
+        crate::configuration::load(options, &flow, ProjectId::new(71))?;
     Ok(observe(
         &flow,
         &config,
@@ -340,7 +341,7 @@ fn footer_values_keep_declared_types_and_an_owner_bound_create_marker()
         "[[field]]\nname='flagged'\ntype='bool'\n[[field]]\nname='users'\ntype='texts'\n[[field]]\nname='due'\ntype='time'\n[[kind]]",
         1,
     ))?;
-    let config = crate::configuration::load("", &flow)?;
+    let config = crate::configuration::load("", &flow, ProjectId::new(71))?;
     let mut input = record()?;
     let marker = home::operations::Handle {
         owner: [0xAB; 32],
@@ -505,7 +506,7 @@ fn planned(
     let flow = home::flow::load(include_str!(
         "../../../home/src/flow/test-flow.toml"
     ))?;
-    let config = crate::configuration::load("", &flow)?;
+    let config = crate::configuration::load("", &flow, ProjectId::new(71))?;
     writes(&flow, &config, native, mutations)
 }
 
@@ -644,7 +645,7 @@ fn opening_an_issue_labels_its_kind_and_stage_and_marks_its_footer_with_the_oper
     let flow = home::flow::load(include_str!(
         "../../../home/src/flow/test-flow.toml"
     ))?;
-    let config = crate::configuration::load("", &flow)?;
+    let config = crate::configuration::load("", &flow, ProjectId::new(71))?;
     let opened = Entry {
         at: Some(String::from("2026-11-28T10:00:00Z")),
         by: Some(String::from("devbox·claude")),

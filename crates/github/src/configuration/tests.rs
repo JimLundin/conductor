@@ -7,13 +7,13 @@ fn flow() -> Result<Flow, String> {
 #[test]
 fn each_field_has_one_mapping() -> Result<(), String> {
     let options = "[[fields]]\nname='branch'\nsource={kind='metadata'}\n[[fields]]\nname='branch'\nsource={kind='metadata'}";
-    assert!(load(options, &flow()?).is_err());
+    assert!(load(options, &flow()?, ProjectId::new(71)).is_err());
     Ok(())
 }
 
 #[test]
 fn defaults_follow_flow_roles() -> Result<(), String> {
-    let config = load("", &flow()?)?;
+    let config = load("", &flow()?, ProjectId::new(71))?;
     assert_eq!(config.namespace, "work/");
     assert_eq!(
         config.defaults,
@@ -76,7 +76,7 @@ fn fields_values_and_default_statuses_must_be_declared() -> Result<(), String> {
         "[[fields]]\nname='status'\nsource={kind='metadata'}",
     ] {
         assert!(
-            load(options, &flow).is_err(),
+            load(options, &flow, ProjectId::new(71)).is_err(),
             "accepted invalid mapping: {options}"
         );
     }
@@ -93,7 +93,7 @@ fn label_names_cannot_be_shared() -> Result<(), String> {
         "namespace=''",
     ] {
         assert!(
-            load(options, &flow).is_err(),
+            load(options, &flow, ProjectId::new(71)).is_err(),
             "accepted conflicting mapping: {options}"
         );
     }
@@ -102,7 +102,7 @@ fn label_names_cannot_be_shared() -> Result<(), String> {
 
 #[test]
 fn a_namespace_renames_the_managed_labels() -> Result<(), String> {
-    let config = load("namespace='team/'", &flow()?)?;
+    let config = load("namespace='team/'", &flow()?, ProjectId::new(71))?;
     let field = config
         .fields
         .iter()
@@ -121,10 +121,13 @@ fn a_namespace_renames_the_managed_labels() -> Result<(), String> {
 #[test]
 fn tracker_options_naming_relations_fail_as_an_unknown_field()
 -> Result<(), String> {
-    let refused =
-        load("[[relations]]\nname='parent'\nsource='metadata'", &flow()?)
-            .err()
-            .ok_or("accepted a relations option")?;
+    let refused = load(
+        "[[relations]]\nname='parent'\nsource='metadata'",
+        &flow()?,
+        ProjectId::new(71),
+    )
+    .err()
+    .ok_or("accepted a relations option")?;
     assert!(refused.contains("unknown field `relations`"), "{refused}");
     Ok(())
 }

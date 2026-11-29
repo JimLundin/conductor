@@ -310,7 +310,8 @@ async fn a_credential_without_issue_writes_fails_the_write_preflight_and_sends_n
         home::flow::load(include_str!("../../../home/src/flow/test-flow.toml"))
             .map_err(anyhow::Error::msg)?;
     let mapping =
-        github::configuration::load("", &flow).map_err(anyhow::Error::msg)?;
+        github::configuration::load("", &flow, home::ProjectId::new(1))
+            .map_err(anyhow::Error::msg)?;
     let writing = credentials
         .connect_at(&selection, "http://127.0.0.1:9")?
         .tracker(

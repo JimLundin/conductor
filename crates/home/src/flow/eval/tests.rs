@@ -13,7 +13,8 @@ use crate::flow::{Flow, Literal, Predicate, Quantifier, Role};
 fn flow() -> Flow {
     load(include_str!("../test-flow.toml")).unwrap_or_else(|_| Flow {
         default_kind: String::new(),
-        statuses: Vec::new(),
+        default_board: Vec::new(),
+        boards: Vec::new(),
         fields: Vec::new(),
         kinds: Vec::new(),
         relations: Vec::new(),
@@ -300,9 +301,7 @@ fn meets(
         Predicate::Stage(stage) => {
             issue.stage.as_deref() == Some(stage.as_str())
         }
-        Predicate::StatusRole(role) => {
-            flow.status(&issue.status).map(|status| status.role) == Some(*role)
-        }
+        Predicate::StatusRole(role) => flow.role(issue) == Some(*role),
         Predicate::Field { name, value } => {
             let default = flow
                 .field(&issue.kind, name)

@@ -398,7 +398,7 @@ impl Host {
             .connect_at(&selection, &github.base)?
             .tracker(
                 flow.clone(),
-                github::configuration::load("", &flow)
+                github::configuration::load("", &flow, project)
                     .map_err(anyhow::Error::msg)?,
                 home::tracker::Ids::default(),
                 github::access::Repositories::default(),

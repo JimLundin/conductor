@@ -1210,7 +1210,7 @@ fn opened(
         created: Some(sign.now),
         title,
         kind: kind.clone(),
-        status: opening(flow).map_or_else(String::new, String::from),
+        status: opening(flow, *project).map_or_else(String::new, String::from),
         stage: None,
         fields: BTreeMap::new(),
         links: BTreeMap::new(),
@@ -1369,10 +1369,21 @@ fn shifted(
         Part::Status => (
             STATUS,
             Some(current.status.clone()),
-            flow.status(to).is_some(),
+            flow.status(current.project, to).is_some(),
             true,
         ),
     };
+    if !known && part == Part::Status {
+        let board: Vec<&str> = flow
+            .board(current.project)
+            .iter()
+            .map(|status| status.name.as_str())
+            .collect();
+        return Err(format!(
+            "no {key} is called {to}; its project's board has {}",
+            board.join(", ")
+        ));
+    }
     if !known {
         return Err(format!("no {key} is called {to}"));
     }

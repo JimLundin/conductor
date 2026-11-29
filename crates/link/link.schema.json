@@ -19,7 +19,7 @@
       ]
     },
     "Alpn": {
-      "const": "conductor/55",
+      "const": "conductor/56",
       "description": "The ALPN a client dials a host with.",
       "type": "string"
     },
@@ -227,6 +227,21 @@
           "type": "object"
         }
       ]
+    },
+    "Board": {
+      "properties": {
+        "project": {
+          "$ref": "#/$defs/ProjectId"
+        },
+        "statuses": {
+          "items": {
+            "$ref": "#/$defs/Status"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["project", "statuses"],
+      "type": "object"
     },
     "Body": {
       "type": "string"
@@ -561,6 +576,10 @@
       },
       "required": ["path"],
       "type": "object"
+    },
+    "Colour": {
+      "enum": ["gray", "blue", "green", "yellow", "orange", "red", "pink", "purple"],
+      "type": "string"
     },
     "Command": {
       "oneOf": [
@@ -1624,6 +1643,18 @@
     },
     "Flow": {
       "properties": {
+        "boards": {
+          "items": {
+            "$ref": "#/$defs/Board"
+          },
+          "type": "array"
+        },
+        "default_board": {
+          "items": {
+            "$ref": "#/$defs/Status"
+          },
+          "type": "array"
+        },
         "default_kind": {
           "type": "string"
         },
@@ -1656,15 +1687,18 @@
             "$ref": "#/$defs/Stage"
           },
           "type": "array"
-        },
-        "statuses": {
-          "items": {
-            "$ref": "#/$defs/Status"
-          },
-          "type": "array"
         }
       },
-      "required": ["default_kind", "statuses", "fields", "kinds", "relations", "stages", "rules"],
+      "required": [
+        "default_kind",
+        "default_board",
+        "boards",
+        "fields",
+        "kinds",
+        "relations",
+        "stages",
+        "rules"
+      ],
       "type": "object"
     },
     "FlowField": {
@@ -4374,7 +4408,14 @@
       "additionalProperties": false,
       "properties": {
         "colour": {
-          "type": ["string", "null"]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Colour"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "type": "string"

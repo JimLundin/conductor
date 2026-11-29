@@ -4,6 +4,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use home::ProjectId;
 use home::backend::Selection;
 use home::flow::Flow;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,7 @@ pub struct FieldMapping {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Configuration {
+    pub project: ProjectId,
     pub namespace: String,
     pub defaults: Defaults,
     pub fields: Vec<FieldMapping>,
@@ -50,10 +52,14 @@ struct File {
     fields: Vec<FieldMapping>,
 }
 
-pub fn load(text: &str, flow: &Flow) -> Result<Configuration, String> {
+pub fn load(
+    text: &str,
+    flow: &Flow,
+    project: ProjectId,
+) -> Result<Configuration, String> {
     let file: File =
         toml::from_str(text).map_err(|error| error.message().to_string())?;
-    validation::configuration(file, flow)
+    validation::configuration(file, flow, project)
 }
 
 #[cfg(test)]
@@ -92,7 +98,7 @@ pub fn selected<'a>(
         .filter(|selection| selection.adapter == crate::ADAPTER)
         .map(|selection| {
             let flow = configuration.flow()?;
-            let mapping = load(&selection.options, flow)?;
+            let mapping = load(&selection.options, flow, project.id)?;
             Ok::<_, String>(TrackerMapping {
                 selection,
                 flow,

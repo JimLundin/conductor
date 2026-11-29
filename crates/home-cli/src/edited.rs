@@ -527,7 +527,7 @@ fn connect(
     project: &Project,
 ) -> Result<Connection, String> {
     let flow = home::flow::load(FLOW)?;
-    let config = github::configuration::load("", &flow)?;
+    let config = github::configuration::load("", &flow, project.id)?;
     let github = Arc::new(Github {
         flow,
         config,

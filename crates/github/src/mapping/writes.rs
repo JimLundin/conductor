@@ -133,7 +133,9 @@ impl Planned<'_> {
                 self.label(field, to)?;
                 if *part == Part::Status {
                     self.open = !matches!(
-                        self.flow.status(to).map(|status| status.role),
+                        self.flow
+                            .status(self.config.project, to)
+                            .map(|status| status.role),
                         Some(Role::Terminal | Role::Dropped)
                     );
                 }
@@ -370,7 +372,7 @@ impl Planned<'_> {
                 && matches!(&mapping.source, FieldSource::ManagedLabels { values }
                     if values.iter().any(|(status, label)| {
                         self.has(label)
-                            && self.flow.status(status).map(|declared| declared.role)
+                            && self.flow.status(self.config.project, status).map(|declared| declared.role)
                                 == Some(Role::Dropped)
                     }))
         });

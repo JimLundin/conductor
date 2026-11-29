@@ -17,7 +17,8 @@ const CONDUCTOR: &str = "cnd000";
 fn flow() -> Flow {
     load(include_str!("../test-flow.toml")).unwrap_or_else(|_| Flow {
         default_kind: String::new(),
-        statuses: Vec::new(),
+        default_board: Vec::new(),
+        boards: Vec::new(),
         fields: Vec::new(),
         kinds: Vec::new(),
         relations: Vec::new(),

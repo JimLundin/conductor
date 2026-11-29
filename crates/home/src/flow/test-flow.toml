@@ -11,7 +11,7 @@ default_kind = "task"
 [[status]]
 name = "open"
 role = "idle"
-colour = "grey"
+colour = "gray"
 
 [[status]]
 name = "ready"
@@ -21,12 +21,12 @@ colour = "blue"
 [[status]]
 name = "active"
 role = "active"
-colour = "amber"
+colour = "yellow"
 
 [[status]]
 name = "review"
 role = "review"
-colour = "violet"
+colour = "purple"
 
 [[status]]
 name = "done"
@@ -36,7 +36,7 @@ colour = "green"
 [[status]]
 name = "dropped"
 role = "dropped"
-colour = "grey"
+colour = "gray"
 
 # Fields every kind has, beyond id, title, kind, status, stage and the log.
 # A type is enum (with values), text, texts, time or bool; a reference to

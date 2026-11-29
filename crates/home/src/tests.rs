@@ -134,7 +134,9 @@ fn a_listing_is_by_id_and_names_the_folders_that_arent_projects() {
     let text = |name: &str| {
         format!("name = \"{name}\"\ntitle = \"{name}\"\nroot = \"{ROOT}\"\n")
     };
-    let Listing { projects, problems } = listed(Vec::from([
+    let Listing {
+        projects, problems, ..
+    } = listed(Vec::from([
         (String::from("zeta00"), Ok(text("zeta"))),
         (String::from("a1fa00"), Ok(text("alpha"))),
         (String::from("Bad"), Ok(text("bad"))),

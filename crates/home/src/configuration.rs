@@ -59,8 +59,11 @@ fn home_file(text: Result<String, String>) -> Configured {
     });
     let (flow, projects) = match read {
         Ok(mut table) => {
-            let projects = table.remove(PROJECTS);
-            (crate::flow::decoded(Value::Table(table)), tables(projects))
+            let mut projects = tables(table.remove(PROJECTS));
+            let boards = core::mem::take(&mut projects.boards);
+            let flow = crate::flow::decoded(Value::Table(table))
+                .map(|shared| Flow { boards, ..shared });
+            (flow, projects)
         }
         Err(problem) => (Err(problem), Listing::default()),
     };
@@ -79,6 +82,7 @@ fn tables(projects: Option<Value>) -> Listing {
         }
         Some(_) => Listing {
             projects: Vec::new(),
+            boards: Vec::new(),
             problems: Vec::from([format!(
                 "{HOME_FILE}: {PROJECTS} is not a table of projects by id"
             )]),

@@ -118,10 +118,17 @@ a clone in `<data>/home-repo`.
 - **`home.toml`** at the root, when present, holds the flow, the default
   board as a top-level `[[status]]` list, and one `[projects.<id>]` table
   per project with the fields `project.toml` holds. A GitHub project's
-  `[projects.<id>.backends.tracker]` table may also name its `board`. The
-  Markdown tracker's issues then live in `issues/<id>/<issue>.md`, and
-  `home repos scan` adds new projects to `home.toml`. Without `home.toml`,
-  the home reads the older layout below.
+  `[projects.<id>.backends.tracker]` table may also name its `board`. A
+  `[[projects.<id>.status]]` list is that project's own board and replaces
+  the default one; each status's `colour` is one of GitHub's eight (gray,
+  blue, green, yellow, orange, red, pink, purple). The `home` crate checks
+  each issue against its own project's board, and `home check` reports a
+  board missing a role, a status name listed twice, a colour outside the
+  eight, and an issue whose status isn't on its board. The older
+  `flow.toml` still reads grey, amber and violet, as gray, yellow and
+  purple. The Markdown tracker's issues then live in
+  `issues/<id>/<issue>.md`, and `home repos scan` adds new projects to
+  `home.toml`. Without `home.toml`, the home reads the older layout below.
 - **`projects/<id>/project.toml`** describes a project: its `name`,
   `title`, `root` commit, `remote` (absent when local only) and `profiles`.
   The folder is named by the project's id, so renaming a project changes
@@ -168,7 +175,7 @@ profiles = ["rust"]
 +++
 id = "01JD…"
 title = "Sign in to a subscription from the app"
-status = "active"             # one of the flow's statuses
+status = "active"             # one of its project's board
 priority = "high"
 labels = ["app", "credentials"]
 branch = "issue/01JD…"

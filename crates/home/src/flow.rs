@@ -19,8 +19,8 @@ pub mod snapshot;
 mod vocabulary;
 
 pub use vocabulary::{
-    Field, FieldRole, FieldType, Flow, Kind, Literal, Predicate, Quantifier,
-    Relation, Role, Rule, Severity, Shape, Stage, Status,
+    Board, Colour, Field, FieldRole, FieldType, Flow, Kind, Literal, Predicate,
+    Quantifier, Relation, Role, Rule, Severity, Shape, Stage, Status,
 };
 
 use crate::issue::Datum;
@@ -30,7 +30,26 @@ pub const PATH: &str = "docs/agents/flow.toml";
 pub fn load(text: &str) -> Result<Flow, String> {
     toml::from_str::<Value>(text)
         .map_err(|err| format!("flow: {err}"))
+        .map(flow_toml_colours_as_github_s)
         .and_then(decoded)
+}
+
+fn flow_toml_colours_as_github_s(mut value: Value) -> Value {
+    let statuses = value
+        .get_mut("status")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten();
+    for colour in statuses.filter_map(|status| status.get_mut("colour")) {
+        let github = match colour.as_str() {
+            Some("grey") => "gray",
+            Some("amber") => "yellow",
+            Some("violet") => "purple",
+            _ => continue,
+        };
+        *colour = Value::from(github);
+    }
+    value
 }
 
 pub fn decoded(value: Value) -> Result<Flow, String> {
@@ -38,9 +57,8 @@ pub fn decoded(value: Value) -> Result<Flow, String> {
     let file: File = decode_at_path(&top, value)?;
     let mut flow = Flow {
         default_kind: file.default_kind,
-        statuses: listed(&top, "status", file.status, |_, read: Status| {
-            Ok(read)
-        })?,
+        default_board: board(&top, &top, file.status)?,
+        boards: Vec::new(),
         fields: listed(&top, "field", file.field, field)?,
         kinds: listed(&top, "kind", file.kind, kind)?,
         relations: listed(
@@ -56,6 +74,24 @@ pub fn decoded(value: Value) -> Result<Flow, String> {
     flow.rules =
         listed(&top, "rule", file.rule, |at, entry| rule(&flow, at, entry))?;
     Ok(flow)
+}
+
+pub fn project_board(statuses: Vec<Value>) -> Result<Vec<Status>, String> {
+    board(&At::top(), &At::top().key("status"), statuses)
+}
+
+fn board(
+    at: &At,
+    whole: &At,
+    entries: Vec<Value>,
+) -> Result<Vec<Status>, String> {
+    let statuses = listed(at, "status", entries, |_, read: Status| Ok(read))?;
+    Role::ALL
+        .into_iter()
+        .find(|role| statuses.iter().all(|status| status.role != *role))
+        .map_or(Ok(statuses), |role| {
+            whole.fail(format!("no status has the role {:?}", role.word()))
+        })
 }
 
 #[derive(Deserialize)]
@@ -292,12 +328,6 @@ fn kind(at: &At, entry: KindEntry) -> Result<Kind, String> {
 
 fn declarations(flow: &Flow) -> Result<(), String> {
     let top = At::top();
-    if let Some(role) = Role::ALL
-        .into_iter()
-        .find(|role| flow.statuses.iter().all(|status| status.role != *role))
-    {
-        return top.fail(format!("no status has the role {:?}", role.word()));
-    }
     if flow.kind(&flow.default_kind).is_none() {
         return top
             .key("default_kind")

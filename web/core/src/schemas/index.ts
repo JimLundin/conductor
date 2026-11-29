@@ -6,9 +6,9 @@ const Account = Schema.Union([Schema.Literal("Own"), Schema.Struct({ Named: Sche
   mode: "oneOf",
 }).annotate({ identifier: "Account" });
 
-type Alpn = "conductor/55";
+type Alpn = "conductor/56";
 
-const Alpn = Schema.Literal("conductor/55").annotate({
+const Alpn = Schema.Literal("conductor/56").annotate({
   description: "The ALPN a client dials a host with.",
   identifier: "Alpn",
 });
@@ -357,6 +357,55 @@ const Block = Schema.Union(
   { mode: "oneOf" },
 ).annotate({ identifier: "Block" });
 
+type ProjectId = string;
+
+const ProjectId = Schema.String.check(
+  Schema.isMinCodePoints(6).annotate({ expected: "a string with at least 6 code points" }),
+).check(
+  Schema.isMaxCodePoints(6).annotate({
+    expected: "a string with at most 6 code points",
+    identifier: "ProjectId",
+  }),
+);
+
+type Colour = "gray" | "blue" | "green" | "yellow" | "orange" | "red" | "pink" | "purple";
+
+const Colour = Schema.Literals([
+  "gray",
+  "blue",
+  "green",
+  "yellow",
+  "orange",
+  "red",
+  "pink",
+  "purple",
+]).annotate({ identifier: "Colour" });
+
+type Role = "idle" | "startable" | "active" | "review" | "terminal" | "dropped";
+
+const Role = Schema.Literals([
+  "idle",
+  "startable",
+  "active",
+  "review",
+  "terminal",
+  "dropped",
+]).annotate({ identifier: "Role" });
+
+type Status = { readonly colour: Colour | null; readonly name: string; readonly role: Role };
+
+const Status = Schema.Struct({
+  colour: Schema.Union([Colour, Schema.Null]),
+  name: Schema.String,
+  role: Role,
+}).annotate({ identifier: "Status" });
+
+type Board = { readonly project: ProjectId; readonly statuses: globalThis.ReadonlyArray<Status> };
+
+const Board = Schema.Struct({ project: ProjectId, statuses: Schema.Array(Status) }).annotate({
+  identifier: "Board",
+});
+
 type Body = string;
 
 const Body = Schema.String.annotate({ identifier: "Body" });
@@ -542,17 +591,6 @@ const CloseReason = Schema.Union(
 type SessionDirectory = string;
 
 const SessionDirectory = Schema.String.annotate({ identifier: "SessionDirectory" });
-
-type ProjectId = string;
-
-const ProjectId = Schema.String.check(
-  Schema.isMinCodePoints(6).annotate({ expected: "a string with at least 6 code points" }),
-).check(
-  Schema.isMaxCodePoints(6).annotate({
-    expected: "a string with at most 6 code points",
-    identifier: "ProjectId",
-  }),
-);
 
 type IssueName = { readonly id: string; readonly project: ProjectId };
 
@@ -1955,17 +1993,6 @@ const Relation = Schema.Struct({
   to: Schema.Array(Schema.String).annotate({ default: [] }),
 }).annotate({ identifier: "Relation" });
 
-type Role = "idle" | "startable" | "active" | "review" | "terminal" | "dropped";
-
-const Role = Schema.Literals([
-  "idle",
-  "startable",
-  "active",
-  "review",
-  "terminal",
-  "dropped",
-]).annotate({ identifier: "Role" });
-
 type Literal = { readonly Text: string } | { readonly Bool: boolean };
 
 const Literal = Schema.Union(
@@ -2053,32 +2080,26 @@ const Stage = Schema.Struct({
   skills: Schema.Array(Schema.String).annotate({ default: [] }),
 }).annotate({ identifier: "Stage" });
 
-type Status = { readonly colour: string | null; readonly name: string; readonly role: Role };
-
-const Status = Schema.Struct({
-  colour: Schema.Union([Schema.String, Schema.Null]),
-  name: Schema.String,
-  role: Role,
-}).annotate({ identifier: "Status" });
-
 type Flow = {
+  readonly boards: globalThis.ReadonlyArray<Board>;
+  readonly default_board: globalThis.ReadonlyArray<Status>;
   readonly default_kind: string;
   readonly fields: globalThis.ReadonlyArray<FlowField>;
   readonly kinds: globalThis.ReadonlyArray<Kind>;
   readonly relations: globalThis.ReadonlyArray<Relation>;
   readonly rules: globalThis.ReadonlyArray<Rule>;
   readonly stages: globalThis.ReadonlyArray<Stage>;
-  readonly statuses: globalThis.ReadonlyArray<Status>;
 };
 
 const Flow = Schema.Struct({
+  boards: Schema.Array(Board),
+  default_board: Schema.Array(Status),
   default_kind: Schema.String,
   fields: Schema.Array(FlowField),
   kinds: Schema.Array(Kind),
   relations: Schema.Array(Relation),
   rules: Schema.Array(Rule),
   stages: Schema.Array(Stage),
-  statuses: Schema.Array(Status),
 }).annotate({ identifier: "Flow" });
 
 type Finding = {
@@ -2420,6 +2441,7 @@ export {
   Availability,
   Bar,
   Block,
+  Board,
   Body,
   Canvas,
   CanvasEntry,
@@ -2442,6 +2464,7 @@ export {
   Cloning,
   CloseReason,
   CodeRef,
+  Colour,
   Command,
   CommandId,
   CommandResult,

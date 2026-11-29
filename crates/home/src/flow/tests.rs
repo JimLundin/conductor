@@ -1,5 +1,5 @@
 use crate::flow::{
-    FieldRole, Literal, Predicate, Quantifier, Role, Severity, Shape,
+    Colour, FieldRole, Literal, Predicate, Quantifier, Role, Severity, Shape,
 };
 
 use super::load;
@@ -20,7 +20,7 @@ fn the_home_s_flow_loads_in_the_order_it_declares() {
     let loaded = load(FLOW).map(|flow| {
         (
             flow.default_kind.clone(),
-            flow.statuses
+            flow.default_board
                 .iter()
                 .map(|status| (status.name.clone(), status.role))
                 .collect::<Vec<_>>(),
@@ -148,7 +148,7 @@ fn a_relation_with_no_kinds_listed_joins_any_kind() {
 fn every_role_needs_a_status() {
     assert_eq!(
         failure(
-            "[[status]]\nname = \"dropped\"\nrole = \"dropped\"\ncolour = \"grey\"\n",
+            "[[status]]\nname = \"dropped\"\nrole = \"dropped\"\ncolour = \"gray\"\n",
             ""
         ),
         "flow: no status has the role \"dropped\""
@@ -345,5 +345,30 @@ fn a_field_role_is_known_held_once_and_of_its_type() {
             "name = \"created\"\ntype = \"text\"\nrole = \"branch\""
         ),
         "field[3].role: field[2] also has the role \"branch\""
+    );
+}
+
+#[test]
+fn flow_toml_s_grey_amber_and_violet_read_as_github_s_gray_yellow_and_purple() {
+    let older = FLOW
+        .replace("colour = \"gray\"", "colour = \"grey\"")
+        .replacen("colour = \"yellow\"", "colour = \"amber\"", 1)
+        .replacen("colour = \"purple\"", "colour = \"violet\"", 1);
+    let colours = load(&older).map(|flow| {
+        flow.default_board
+            .iter()
+            .map(|status| status.colour)
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(
+        colours,
+        Ok(Vec::from([
+            Some(Colour::Gray),
+            Some(Colour::Blue),
+            Some(Colour::Yellow),
+            Some(Colour::Purple),
+            Some(Colour::Green),
+            Some(Colour::Gray),
+        ]))
     );
 }

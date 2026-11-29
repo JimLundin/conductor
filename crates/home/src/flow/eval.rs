@@ -185,10 +185,7 @@ impl Walk<'_> {
         match atom {
             Predicate::Kind(kind) => issue.kind == *kind,
             Predicate::Stage(stage) => issue.stage.as_ref() == Some(stage),
-            Predicate::StatusRole(role) => self
-                .flow
-                .status(&issue.status)
-                .is_some_and(|status| status.role == *role),
+            Predicate::StatusRole(role) => self.flow.role(issue) == Some(*role),
             Predicate::Field { name, value } => self.field(issue, name, value),
             Predicate::Has(name) => {
                 (name == "stage" && issue.stage.is_some())

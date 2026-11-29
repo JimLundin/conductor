@@ -5,11 +5,13 @@ use alloc::{
     string::String,
     vec::Vec,
 };
+use home::ProjectId;
 use home::flow::{FieldRole, FieldType, Flow, Role};
 
 pub(super) fn configuration(
     file: File,
     flow: &Flow,
+    project: ProjectId,
 ) -> Result<Configuration, String> {
     let namespace = file.namespace.unwrap_or_else(|| String::from("work/"));
     if namespace.len() < 2
@@ -21,32 +23,39 @@ pub(super) fn configuration(
             "the managed-label namespace must be nonempty, end in / and contain no whitespace or controls",
         ));
     }
-    let completed = status(flow, Role::Terminal)?;
+    let completed = status(flow, project, Role::Terminal)?;
     let defaults = file.defaults.unwrap_or(Defaults {
-        open: status(flow, Role::Idle)?,
+        open: status(flow, project, Role::Idle)?,
         completed: completed.clone(),
-        not_planned: status(flow, Role::Dropped)?,
+        not_planned: status(flow, project, Role::Dropped)?,
         closed: completed,
     });
-    check_defaults(&defaults, flow)?;
-    let fields = fields(flow, &namespace, file.fields)?;
+    check_defaults(&defaults, flow, project)?;
+    let fields = fields(flow, project, &namespace, file.fields)?;
     check_labels(&namespace, &fields)?;
     Ok(Configuration {
+        project,
         namespace,
         defaults,
         fields,
     })
 }
 
-fn status(flow: &Flow, role: Role) -> Result<String, String> {
-    flow.statuses
-        .iter()
-        .find(|status| status.role == role)
-        .map(|status| status.name.clone())
+fn status(
+    flow: &Flow,
+    project: ProjectId,
+    role: Role,
+) -> Result<String, String> {
+    flow.holding(project, role)
+        .map(String::from)
         .ok_or_else(|| format!("the flow has no {} status", role.word()))
 }
 
-fn check_defaults(defaults: &Defaults, flow: &Flow) -> Result<(), String> {
+fn check_defaults(
+    defaults: &Defaults,
+    flow: &Flow,
+    project: ProjectId,
+) -> Result<(), String> {
     for (name, value) in [
         ("open", &defaults.open),
         ("completed", &defaults.completed),
@@ -54,9 +63,7 @@ fn check_defaults(defaults: &Defaults, flow: &Flow) -> Result<(), String> {
         ("closed", &defaults.closed),
     ] {
         let role = flow
-            .statuses
-            .iter()
-            .find(|status| &status.name == value)
+            .status(project, value)
             .map(|status| status.role)
             .ok_or_else(|| {
                 format!("default {name}: no status is called {value:?}")
@@ -76,7 +83,11 @@ fn check_defaults(defaults: &Defaults, flow: &Flow) -> Result<(), String> {
     Ok(())
 }
 
-fn values(flow: &Flow, name: &str) -> Option<BTreeSet<String>> {
+fn values(
+    flow: &Flow,
+    project: ProjectId,
+    name: &str,
+) -> Option<BTreeSet<String>> {
     match name {
         "kind" => {
             Some(flow.kinds.iter().map(|kind| kind.name.clone()).collect())
@@ -85,7 +96,7 @@ fn values(flow: &Flow, name: &str) -> Option<BTreeSet<String>> {
             Some(flow.stages.iter().map(|stage| stage.name.clone()).collect())
         }
         "status" => Some(
-            flow.statuses
+            flow.board(project)
                 .iter()
                 .map(|status| status.name.clone())
                 .collect(),
@@ -130,6 +141,7 @@ fn labels(
 
 fn fields(
     flow: &Flow,
+    project: ProjectId,
     namespace: &str,
     overrides: Vec<FieldMapping>,
 ) -> Result<Vec<FieldMapping>, String> {
@@ -137,7 +149,11 @@ fn fields(
     for name in ["kind", "stage", "status"] {
         fields.insert(
             String::from(name),
-            labels(namespace, name, values(flow, name).unwrap_or_default()),
+            labels(
+                namespace,
+                name,
+                values(flow, project, name).unwrap_or_default(),
+            ),
         );
     }
     for field in flow
@@ -148,7 +164,7 @@ fn fields(
         let source = match field.role {
             Some(FieldRole::Created) => FieldSource::CreationTime,
             Some(FieldRole::Labels) => FieldSource::OrdinaryLabels,
-            _ if field.name == "priority" => values(flow, &field.name)
+            _ if field.name == "priority" => values(flow, project, &field.name)
                 .map_or(FieldSource::Metadata, |values| {
                     labels(namespace, &field.name, values)
                 }),
@@ -167,7 +183,7 @@ fn fields(
         let original = fields
             .get(&field.name)
             .ok_or_else(|| format!("no field is called {:?}", field.name))?;
-        check_source(flow, &field, original)?;
+        check_source(flow, project, &field, original)?;
         fields.insert(field.name, field.source);
     }
     Ok(fields
@@ -178,6 +194,7 @@ fn fields(
 
 fn check_source(
     flow: &Flow,
+    project: ProjectId,
     field: &FieldMapping,
     original: &FieldSource,
 ) -> Result<(), String> {
@@ -201,7 +218,7 @@ fn check_source(
         ));
     }
     if let FieldSource::ManagedLabels { values: mapped } = &field.source {
-        let declared = values(flow, &field.name)
+        let declared = values(flow, project, &field.name)
             .ok_or_else(|| format!("field {:?} is not an enum", field.name))?;
         let given: BTreeSet<String> = mapped.keys().cloned().collect();
         if given != declared {
