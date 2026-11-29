@@ -812,6 +812,7 @@ fn home(checkouts: Vec<Checkout>, issues: Vec<Issue>) -> Home {
                     )
                 })
                 .collect(),
+            milestones: Vec::new(),
         }]),
     }
 }

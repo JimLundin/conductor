@@ -2,13 +2,16 @@ use alloc::collections::BTreeMap;
 use alloc::string::ToString;
 use core::fmt;
 
-use serde::{Serialize, Serializer};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize, Serializer};
 use toml::Value;
 
+use crate::flow::Flow;
+use crate::issue::Issue;
 use crate::issue::body::Body;
 use crate::issue::document::Document;
 use crate::prelude::*;
-use crate::{Slug, UnixSecs};
+use crate::{ProjectId, Slug, UnixSecs};
 
 pub mod membership;
 
@@ -31,8 +34,11 @@ pub struct Milestone {
     pub description: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
+#[schemars(rename = "MilestoneState")]
 pub enum State {
     Open,
     Closed,
@@ -131,6 +137,40 @@ impl Listing {
                 .collect(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "MilestoneProgress")]
+pub struct Progress {
+    pub title: String,
+    pub due: Option<String>,
+    pub state: State,
+    pub open: u64,
+    pub closed: u64,
+}
+
+#[must_use]
+pub fn progress(
+    records: Vec<Record>,
+    flow: Option<&Flow>,
+    issues: &[Issue],
+    project: ProjectId,
+) -> Vec<Progress> {
+    let tallies = flow.map_or_else(BTreeMap::new, |known| {
+        membership::tallied(known, issues, project)
+    });
+    let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    Listing::of(records, &tallies)
+        .milestones
+        .into_iter()
+        .map(|Entry { milestone, tally }| Progress {
+            title: milestone.title,
+            due: milestone.due.map(|due| due.to_string()),
+            state: milestone.state,
+            open: count(tally.open),
+            closed: count(tally.closed),
+        })
+        .collect()
 }
 
 pub fn ordered(records: &mut [Record]) {

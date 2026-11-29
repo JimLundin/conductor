@@ -51,6 +51,11 @@ rule = "lint/unicorn/no-null"
 reason = "These assertions exercise nullable fields in the Rust wire contract; the expected payload must contain JSON null"
 
 [[exception]]
+path = "src/app/milestones.test.tsx"
+rule = "lint/unicorn/no-null"
+reason = "The test serves a home in the Rust client link's shape, whose absent due date, flow, remote and sync time are JSON null"
+
+[[exception]]
 path = "src/session/new-session.test.tsx"
 rule = "lint/unicorn/no-null"
 reason = "These assertions exercise nullable fields in the Rust wire contract; the expected payload must contain JSON null"

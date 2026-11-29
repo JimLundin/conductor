@@ -1,5 +1,6 @@
 import type { FunctionComponent } from "react";
 import { LinkStatus } from "#ui/app/link-status.tsx";
+import { Milestones } from "#ui/app/milestones.tsx";
 import { Notice } from "#ui/session/notice.tsx";
 import type { PairedHost } from "@conductor/core/store";
 import { SessionRow } from "#ui/app/session-row.tsx";
@@ -32,6 +33,7 @@ const HostGroup: FunctionComponent<{ readonly host: PairedHost }> = ({ host }) =
           ))}
         </ul>
       )}
+      <Milestones host={host.fold} />
     </section>
   );
 };
