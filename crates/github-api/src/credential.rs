@@ -20,7 +20,10 @@ pub struct HostCredentials {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
-    repository: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repository: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
     expires_unix: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     write_issues: bool,
@@ -70,7 +73,11 @@ impl Entry {
         if self.expires_unix.is_some_and(|end| end <= now) {
             return Err(AccessError::Expired);
         }
-        Repository::parse(&self.repository).map(drop)
+        match (&self.repository, &self.account) {
+            (Some(repository), None) => Repository::parse(repository).map(drop),
+            (None, Some(account)) => github::access::account(account).map(drop),
+            _ => Err(AccessError::InvalidConfiguration),
+        }
     }
 
     fn shared(payload: &SecretString) -> Result<Self, AccessError> {
@@ -142,10 +149,47 @@ impl HostCredentials {
         let key = reference.ok_or(AccessError::CredentialMissing)?;
         let entry = self.entry(key)?;
         entry.validate_binding()?;
-        if !repo.matches(&entry.repository) {
+        if !entry
+            .repository
+            .as_deref()
+            .is_some_and(|bound| repo.matches(bound))
+        {
             return Err(AccessError::PermissionDenied);
         }
         Ok(entry)
+    }
+
+    pub fn connect_board(
+        &self,
+        repository: &Repository,
+    ) -> Result<Client, AccessError> {
+        self.connect_board_at(repository, github::mapping::AUTHORITY)
+    }
+
+    pub(crate) fn connect_board_at(
+        &self,
+        repository: &Repository,
+        endpoint: &str,
+    ) -> Result<Client, AccessError> {
+        let reference =
+            CredentialRef::try_from(github::board::credential(repository))
+                .map_err(|_| AccessError::InvalidConfiguration)?;
+        let entry = self.entry(&reference)?;
+        entry.validate_binding()?;
+        if !entry
+            .account
+            .as_deref()
+            .is_some_and(|account| repository.owned_by(account))
+        {
+            return Err(AccessError::PermissionDenied);
+        }
+        if !matches!(
+            entry.source,
+            Source::Classic { .. } | Source::OAuth { .. }
+        ) {
+            return Err(AccessError::InvalidConfiguration);
+        }
+        Client::new(repository.clone(), &entry.source, endpoint)
     }
 
     pub fn connect(&self, selected: &Selection) -> Result<Client, AccessError> {

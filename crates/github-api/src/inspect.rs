@@ -121,6 +121,14 @@ async fn observations(
     credentials: &HostCredentials,
     backends: &Backends,
 ) -> Vec<Observation> {
+    observations_at(credentials, backends, github::mapping::AUTHORITY).await
+}
+
+async fn observations_at(
+    credentials: &HostCredentials,
+    backends: &Backends,
+    endpoint: &str,
+) -> Vec<Observation> {
     let mut found = Vec::new();
     for backend in [Backend::IssueTracker, Backend::RepositoryHosting] {
         if let Some(selection) = backends
@@ -128,7 +136,8 @@ async fn observations(
             .filter(|selection| selection.adapter == github::ADAPTER)
         {
             found.extend(
-                inspect_selection(credentials, backend, selection).await,
+                inspect_selection(credentials, backend, selection, endpoint)
+                    .await,
             );
         }
     }
@@ -140,7 +149,13 @@ pub async fn project_access(
     project: &str,
     data: &Path,
 ) -> Result<(String, u8), String> {
-    inspect_project(catalog, project, HostCredentials::new(data)).await
+    inspect_project(
+        catalog,
+        project,
+        &HostCredentials::new(data),
+        github::mapping::AUTHORITY,
+    )
+    .await
 }
 
 pub async fn project_access_with_fleet(
@@ -152,32 +167,49 @@ pub async fn project_access_with_fleet(
     inspect_project(
         catalog,
         project,
-        HostCredentials::with_fleet(data, resolver),
+        &HostCredentials::with_fleet(data, resolver),
+        github::mapping::AUTHORITY,
     )
     .await
 }
 
-async fn inspect_project(
+pub async fn inspect_project(
     catalog: &Path,
     project: &str,
-    credentials: HostCredentials,
+    credentials: &HostCredentials,
+    endpoint: &str,
 ) -> Result<(String, u8), String> {
     let configuration = home_files::configuration(
         catalog,
         home::tracker::Issuers::new(&[github::ISSUER]),
     );
     let selected = github::configuration::selected(&configuration, project)?;
-    let observed = observations(&credentials, &selected.project.backends).await;
-    let code = u8::from(observed.iter().any(|read| read.result.is_err()));
-    Ok((github::access::report(&observed), code))
+    let observed =
+        observations_at(credentials, &selected.project.backends, endpoint)
+            .await;
+    let mut failed = observed.iter().any(|read| read.result.is_err());
+    let mut report = github::access::report(&observed);
+    if let Some(tracker) = &selected.tracker {
+        let (line, refused) = crate::board::access_line(
+            credentials,
+            &selected.project.name,
+            tracker.selection,
+            endpoint,
+        )
+        .await;
+        report.push_str(&line);
+        failed |= refused;
+    }
+    Ok((report, u8::from(failed)))
 }
 
 async fn inspect_selection(
     credentials: &HostCredentials,
     backend: Backend,
     selection: &home::backend::Selection,
+    endpoint: &str,
 ) -> Vec<Observation> {
-    match credentials.connect(selection) {
+    match credentials.connect_at(selection, endpoint) {
         Ok(client) => client.inspect(backend).await,
         Err(error) => Read::for_backend(backend)
             .iter()

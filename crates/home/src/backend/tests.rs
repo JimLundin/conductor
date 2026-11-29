@@ -171,3 +171,22 @@ resource = "team/builds"
     );
     Ok(())
 }
+
+#[test]
+fn project_board_takes_a_project_and_an_optional_host_data_dir() {
+    let args = |words: &[&str]| -> Vec<String> {
+        words.iter().copied().map(String::from).collect()
+    };
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "sample"])),
+        Some(("sample", None))
+    );
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "sample", "data"])),
+        Some(("sample", Some("data")))
+    );
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "a", "b", "c"])),
+        None
+    );
+}

@@ -89,6 +89,22 @@ pub fn access(root: &Path, project: &str, data: Option<&str>) -> (String, u8) {
     })
 }
 
+pub fn board(root: &Path, project: &str, data: Option<&str>) -> (String, u8) {
+    run(async {
+        let host_data = project_runtime::data_dir_or_default(
+            data.map(std::path::PathBuf::from),
+        )
+        .map_err(|err| err.to_string())?;
+        github_api::set_up_board(
+            root,
+            project,
+            &host_data,
+            fleet_store::project_credential,
+        )
+        .await
+    })
+}
+
 pub fn run(
     task: impl Future<Output = Result<(String, u8), String>>,
 ) -> (String, u8) {
@@ -103,6 +119,9 @@ pub fn run(
 pub fn answer(root: &Path, args: &[String]) -> Option<(String, u8)> {
     if let Some(project) = home::backend::requested(args) {
         return Some(capabilities(root, project));
+    }
+    if let Some((project, data)) = home::backend::board_requested(args) {
+        return Some(board(root, project, data));
     }
     home::backend::access_requested(args)
         .map(|(project, data)| access(root, project, data))
@@ -140,6 +159,37 @@ mod tests {
             unread: Vec::new(),
             issuers: adapters::ISSUERS,
         })
+    }
+
+    #[test]
+    fn project_board_sets_up_the_trackers_board_with_the_hosts_credentials()
+    -> std::io::Result<()> {
+        let scratch = std::env::temp_dir()
+            .join(format!("home-cli-board-{}", std::process::id()));
+        let data = scratch.join("data");
+        std::fs::create_dir_all(&data)?;
+        std::fs::write(
+            scratch.join("home.toml"),
+            format!(
+                "{}\n[projects.a1b2c3]\nname = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n[projects.a1b2c3.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\ncredential = \"host/issues\"\n",
+                include_str!("../../home/src/flow/test-flow.toml")
+            ),
+        )?;
+        let args = ["project", "board", "local"]
+            .into_iter()
+            .map(String::from)
+            .chain([data.to_string_lossy().into_owned()])
+            .collect::<Vec<_>>();
+        let answered = super::answer(&scratch, &args);
+        std::fs::remove_dir_all(&scratch)?;
+        assert_eq!(
+            answered,
+            Some((
+                String::from("home: issues: host credential is missing\n"),
+                1
+            ))
+        );
+        Ok(())
     }
 
     #[test]

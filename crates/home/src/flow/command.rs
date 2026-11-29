@@ -23,7 +23,13 @@ use crate::prelude::*;
 pub const USAGE: &str = "usage: home <command>, from anywhere in the home
 
   home project access <project> [host-data-dir]
-      Checks the configured credential's access to the project repository.
+      Checks the configured credentials' access to the project repository
+      and its board, and names each board workflow to turn on.
+  home project board <project> [host-data-dir]
+      Creates the GitHub project's board when its tracker names none and
+      writes the board's id to home.toml, brings the board's Status
+      options in line with the project's statuses, and adds the
+      repository's open issues to the board.
   home project capabilities <project>
       Validates backend configuration and shows available project operations.
   home project operation-status <handle> [--data-dir <dir>]

@@ -77,6 +77,7 @@ use hyper::{
 use hyper_util::rt::TokioIo;
 use secrecy::SecretString;
 
+mod board;
 mod canvases;
 mod comments;
 mod edits;

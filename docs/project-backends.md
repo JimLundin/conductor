@@ -212,12 +212,40 @@ canvas, broken, and the next put of its name edits it. A marked comment
 whose name doesn't parse is a stray at the comment's URL, and so is a
 second comment holding the same canvas; `home check` reports each.
 
+## Boards on GitHub
+
+A GitHub-tracked project has one GitHub Projects board, owned by the
+account that owns its repository and named after the project's `title`.
+`home project board <project> [host-data-dir]` sets it up and brings it in
+line. When the project's tracker table in `home.toml` has no `board`, it
+creates the board linked to the repository and writes the board's node id
+into that table as `board = "PVT_..."`. It never looks a board up by name,
+so a renamed title keeps the link. A tracker table that already names a
+board, as sm-decomp's does, keeps it.
+
+The board's Status field then gets one option per status on the project's
+board, in order, with the status's colour. An option whose name matches a
+status, ignoring case and spaces, hyphens or underscores between words,
+keeps its id and description; GitHub clears an item's Status when its
+option's id is dropped. A new status gets a new option with its role as
+the description, and the command names every option it removed. Last, it
+adds the repository's open issues to the board, since GitHub's auto-add
+workflow skips issues that already exist. Run it again after changing the
+project's statuses in `home.toml`.
+
+The API can't turn a board's workflows on. `home project access` names
+each of Auto-add to project and Item reopened that is off, with the
+board's URL; turn them on there under Workflows, and point Item reopened at
+the board's first idle status and Item closed at its first terminal one.
+
 ## Repository access and credentials
 
 Run `home project access <project> [host-data-dir]` to check which
 GitHub endpoints the configured credentials can read. It looks up the
 repository and reads one page of issues, statuses, checks or workflow
-runs according to the selected backends. The corresponding host command,
+runs according to the selected backends. For a GitHub tracker it also
+reads the board with the board credential and names each board workflow
+that is off. The corresponding host command,
 `orchestrator project access <project> [--data-dir <dir>]`, uses the
 home checkout synchronized by that host. It reports each access failure
 and exits unsuccessfully if any probe fails. The capability query above
@@ -227,6 +255,24 @@ Enrolled hosts resolve `fleet/` references from their latest verified
 fleet configuration. The root shares each entry with the enrolled hosts
 in a signed, encrypted configuration. A missing or withdrawn entry makes
 access unavailable. Each entry binds one credential to one repository.
+
+Board calls use one account-level entry per repository owner instead,
+named `fleet/github-boards-<owner>` with the owner in lower case, such as
+`fleet/github-boards-jimlundin`. GitHub lets only a classic personal token
+or an OAuth token with the `project` scope reach a board a user owns, so
+the entry is `kind = "classic"` or `kind = "oauth"`, and it names the
+`account` it covers in place of a `repository`. Give the token `repo`
+too if the board holds a private repository's issues. The repository
+entries keep the issue calls, and the board entry serves no issue call.
+
+```toml
+["fleet/github-boards-jimlundin"]
+account = "JimLundin"
+
+["fleet/github-boards-jimlundin".source]
+kind = "classic"
+token = "<token>"
+```
 
 A standalone host reads the same reference from its private credential
 store. The root uses that store to provision the shared entry. On Unix

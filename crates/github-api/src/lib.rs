@@ -1,3 +1,4 @@
+mod board;
 mod cache;
 mod canvases;
 mod client;
@@ -8,6 +9,7 @@ mod inspect;
 mod opening;
 mod relations;
 
+pub use board::set_up_board;
 pub use cache::CanvasCache;
 pub use canvases::{Canvases, Github, connect};
 pub use client::Client;

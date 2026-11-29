@@ -409,10 +409,22 @@ impl Refusal {
 
 #[must_use]
 pub fn access_requested(args: &[String]) -> Option<(&str, Option<&str>)> {
+    with_host_data(args, "access")
+}
+
+#[must_use]
+pub fn board_requested(args: &[String]) -> Option<(&str, Option<&str>)> {
+    with_host_data(args, "board")
+}
+
+fn with_host_data<'a>(
+    args: &'a [String],
+    wanted: &str,
+) -> Option<(&'a str, Option<&'a str>)> {
     let [group, command, project, extra @ ..] = args else {
         return None;
     };
-    if group != "project" || command != "access" {
+    if group != "project" || command != wanted {
         return None;
     }
     match extra {
