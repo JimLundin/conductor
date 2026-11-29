@@ -16,7 +16,7 @@ use home::milestone::{Milestone, Record, membership};
 use home::operations::Handle;
 use home::project::Project;
 use home::tracker::{self, Tracker};
-use home::{IssueId, IssueKey, ProjectId, Slug};
+use home::{IssueId, IssueKey, ProjectId};
 use home_store::{
     CanvasStore, Kept, Memory, MilestoneStore, Putting, StoreError, Wrote,
 };
@@ -157,15 +157,6 @@ impl Trackers {
     fn selected(&self, project: ProjectId) -> Result<&Selected, String> {
         self.selected
             .get(&project)
-            .ok_or_else(|| format!("no project {project} in the home"))
-    }
-
-    fn selected_mut(
-        &mut self,
-        project: ProjectId,
-    ) -> Result<&mut Selected, String> {
-        self.selected
-            .get_mut(&project)
             .ok_or_else(|| format!("no project {project} in the home"))
     }
 
@@ -506,48 +497,49 @@ async fn edited(
 }
 
 impl Trackers {
+    fn milestone_store(
+        &self,
+        project: ProjectId,
+    ) -> Result<&(dyn MilestoneStore + Send + Sync), String> {
+        match self.selected(project)? {
+            Selected::Markdown => Ok(self.markdown.as_ref()),
+            Selected::Configured(configured) => {
+                Ok(configured.milestones.as_ref())
+            }
+            Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
     pub async fn milestones(
         &self,
         project: ProjectId,
     ) -> Result<Vec<Record>, String> {
-        match self.selected(project)? {
-            Selected::Markdown => self.markdown.milestones(project).await,
-            Selected::Configured(configured) => {
-                configured.milestones.milestones(project).await
-            }
-            Selected::Unbuilt(reason) => Err(reason.clone()),
-        }
+        self.milestone_store(project)?
+            .milestones(project)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     pub async fn open_milestone(
-        &mut self,
+        &self,
         project: ProjectId,
-        slug: Slug,
         milestone: &Milestone,
-    ) -> Result<Wrote, String> {
-        match self.selected_mut(project)? {
-            Selected::Markdown => {
-                self.markdown.open(project, slug, milestone).await
-            }
-            Selected::Configured(configured) => {
-                configured.milestones.open(project, slug, milestone).await
-            }
-            Selected::Unbuilt(reason) => Err(reason.clone()),
-        }
+    ) -> Result<Record, String> {
+        self.milestone_store(project)?
+            .open(project, milestone)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     pub async fn save_milestone(
-        &mut self,
+        &self,
         project: ProjectId,
         record: &Record,
     ) -> Result<Wrote, String> {
-        match self.selected_mut(project)? {
-            Selected::Markdown => self.markdown.save(project, record).await,
-            Selected::Configured(configured) => {
-                configured.milestones.save(project, record).await
-            }
-            Selected::Unbuilt(reason) => Err(reason.clone()),
-        }
+        self.milestone_store(project)?
+            .save(project, record)
+            .await
+            .map_err(|error| error.to_string())
     }
 
     #[must_use]
@@ -556,11 +548,9 @@ impl Trackers {
         project: ProjectId,
         key: &str,
     ) -> Vec<String> {
-        if self.markdown(project) {
-            self.markdown.touches_milestone(project, key)
-        } else {
-            Vec::new()
-        }
+        self.milestone_store(project)
+            .map(|store| store.touches_milestone(project, key))
+            .unwrap_or_default()
     }
 }
 

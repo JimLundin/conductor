@@ -8,14 +8,15 @@ use home::milestone::{Milestone, Record};
 use home::{IssueId, ProjectId, Slug};
 
 use crate::{
-    CanvasStore, Keeping, MilestoneStore, Putting, Reading, StoreError, Wrote,
+    CanvasStore, Keeping, MilestoneStore, Opening, Putting, Reading,
+    StoreError, Wrote,
 };
 
 #[derive(Debug, Default)]
 pub struct Memory {
     issues: BTreeMap<(ProjectId, IssueId), Folder>,
     strays: Vec<Stray>,
-    milestones: BTreeMap<(ProjectId, String), Milestone>,
+    milestones: std::sync::Mutex<BTreeMap<(ProjectId, String), Milestone>>,
 }
 
 #[derive(Debug, Default)]
@@ -136,44 +137,68 @@ impl CanvasStore for Memory {
     }
 }
 
+impl Memory {
+    fn held(
+        &self,
+    ) -> Result<
+        std::sync::MutexGuard<'_, BTreeMap<(ProjectId, String), Milestone>>,
+        StoreError,
+    > {
+        self.milestones
+            .lock()
+            .map_err(|error| StoreError::Unavailable {
+                reason: error.to_string(),
+            })
+    }
+}
+
 impl MilestoneStore for Memory {
     fn milestones(&self, project: ProjectId) -> Reading<'_> {
-        let held = self
-            .milestones
-            .range((project, String::new())..)
-            .take_while(|((of, _), _)| *of == project)
-            .map(|((_, key), milestone)| Record {
-                key: key.clone(),
-                milestone: milestone.clone(),
-            })
-            .collect();
-        Box::pin(async move { Ok(held) })
+        let held = self.held().map(|held| {
+            held.range((project, String::new())..)
+                .take_while(|((of, _), _)| *of == project)
+                .map(|((_, key), milestone)| Record {
+                    key: key.clone(),
+                    milestone: milestone.clone(),
+                })
+                .collect()
+        });
+        Box::pin(async move { held })
     }
 
     fn open<'a>(
-        &'a mut self,
+        &'a self,
         project: ProjectId,
-        slug: Slug,
         milestone: &'a Milestone,
-    ) -> Keeping<'a> {
-        self.milestones
-            .insert((project, slug.to_string()), milestone.clone());
-        Box::pin(async { Ok(Wrote::default()) })
+    ) -> Opening<'a> {
+        let opened = self.held().map(|mut held| {
+            let key = (1..)
+                .map(|number| Slug::new(number).to_string())
+                .find(|key| !held.contains_key(&(project, key.clone())))
+                .unwrap_or_default();
+            held.insert((project, key.clone()), milestone.clone());
+            Record {
+                key,
+                milestone: milestone.clone(),
+            }
+        });
+        Box::pin(async move { opened })
     }
 
     fn save<'a>(
-        &'a mut self,
+        &'a self,
         project: ProjectId,
         record: &'a Record,
     ) -> Keeping<'a> {
-        let kept = self
-            .milestones
-            .get_mut(&(project, record.key.clone()))
-            .map(|milestone| *milestone = record.milestone.clone());
-        Box::pin(async move {
-            kept.map(|()| Wrote::default())
-                .ok_or_else(|| format!("no milestone {} to save", record.key))
-        })
+        let kept = self.held().and_then(|mut held| {
+            held.get_mut(&(project, record.key.clone()))
+                .map(|milestone| *milestone = record.milestone.clone())
+                .map(|()| Wrote::default())
+                .ok_or_else(|| StoreError::Unavailable {
+                    reason: format!("no milestone {} to save", record.key),
+                })
+        });
+        Box::pin(async move { kept })
     }
 }
 

@@ -1873,18 +1873,13 @@ mod tests {
             state,
             description: String::new(),
         };
-        let mut store = Memory::default();
+        let store = Memory::default();
         store
-            .open(
-                project,
-                home::Slug::new(1),
-                &milestone("Beta", None, State::Open),
-            )
+            .open(project, &milestone("Beta", None, State::Open))
             .await?;
         store
             .open(
                 project,
-                home::Slug::new(2),
                 &milestone("Alpha", Due::parse("2026-12-01"), State::Closed),
             )
             .await?;

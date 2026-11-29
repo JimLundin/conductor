@@ -571,7 +571,7 @@ async fn a_fresh_read_of_a_tracked_issue_refreshes_its_canvases_and_an_offline_l
 async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_holds_none()
 -> Result<(), String> {
     let scratch = Scratch::new("milestones")?;
-    let mut trackers =
+    let trackers =
         followed(Box::new(FolderStore::new(scratch.0.clone())), |_, _, _| {
             Ok(Connection {
                 canvases: Box::new(Memory::default()),
@@ -586,9 +586,7 @@ async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_hol
         state: home::milestone::State::Open,
         description: String::new(),
     };
-    let wrote = trackers
-        .open_milestone(tracked, home::Slug::new(1), &beta)
-        .await?;
+    let opened = trackers.open_milestone(tracked, &beta).await?;
     let mut held = trackers.milestones(tracked).await?;
     let titles: Vec<String> = held
         .iter()
@@ -598,7 +596,7 @@ async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_hol
     trackers.save_milestone(tracked, &closing).await?;
     assert_eq!(
         (
-            wrote.home_file,
+            trackers.touches_milestone(tracked, &opened.key),
             titles,
             trackers
                 .milestones(tracked)
@@ -610,7 +608,7 @@ async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_hol
             scratch.files()?,
         ),
         (
-            None,
+            Vec::<String>::new(),
             Vec::from([String::from("Beta")]),
             Vec::from([home::milestone::State::Closed]),
             Vec::<String>::new(),

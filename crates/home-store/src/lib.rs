@@ -9,7 +9,7 @@ use home::canvas::{
     Broken, CanvasEntry, CanvasError, CanvasFile, CanvasKey, Held,
 };
 use home::milestone::{Milestone, Record};
-use home::{IssueId, ProjectId, Slug};
+use home::{IssueId, ProjectId};
 
 pub use contract::{Plant, contract};
 pub use memory::Memory;
@@ -51,23 +51,25 @@ pub trait CanvasStore {
 }
 
 pub type Reading<'a> =
-    Pin<Box<dyn Future<Output = Result<Vec<Record>, String>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<Vec<Record>, StoreError>> + Send + 'a>>;
+
+pub type Opening<'a> =
+    Pin<Box<dyn Future<Output = Result<Record, StoreError>> + Send + 'a>>;
 
 pub type Keeping<'a> =
-    Pin<Box<dyn Future<Output = Result<Wrote, String>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = Result<Wrote, StoreError>> + Send + 'a>>;
 
 pub trait MilestoneStore {
     fn milestones(&self, project: ProjectId) -> Reading<'_>;
 
     fn open<'a>(
-        &'a mut self,
+        &'a self,
         project: ProjectId,
-        slug: Slug,
         milestone: &'a Milestone,
-    ) -> Keeping<'a>;
+    ) -> Opening<'a>;
 
     fn save<'a>(
-        &'a mut self,
+        &'a self,
         project: ProjectId,
         record: &'a Record,
     ) -> Keeping<'a>;

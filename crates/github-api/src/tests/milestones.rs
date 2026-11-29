@@ -6,7 +6,7 @@ use home::issue::body::Body;
 use home::issue::{Datum, Issue, Lookup, NativeIssue, Observation};
 use home::milestone::{Listing, Record, State, membership};
 use home::operations::Handle;
-use home::{IssueKey, ProjectId, Slug, UnixMillis};
+use home::{IssueKey, ProjectId, UnixMillis};
 use home_store::MilestoneStore;
 use project_runtime::operations::Operations;
 use project_runtime::{IssueEdit, Registry, WriteError};
@@ -469,7 +469,7 @@ async fn milestone_close_closes_the_native_milestone() -> anyhow::Result<()> {
         patch("/repos/owner/work/milestones/3", &milestone(3, "closed")),
     ])
     .await?;
-    let mut tracked = Tracked::new(&base)?;
+    let tracked = Tracked::new(&base)?;
     let project = tracked.project;
     let records: Vec<Record> = tracked
         .milestones
@@ -505,7 +505,7 @@ async fn milestone_new_opens_a_native_milestone() -> anyhow::Result<()> {
         ..rest("/repos/owner/work/milestones", &milestone(4, "4. Beta"))
     }])
     .await?;
-    let mut tracked = Tracked::new(&base)?;
+    let tracked = Tracked::new(&base)?;
     let project = tracked.project;
     let opened = home::milestone::opened(
         "work",
@@ -515,12 +515,8 @@ async fn milestone_new_opens_a_native_milestone() -> anyhow::Result<()> {
         "Ship it\n",
     )
     .map_err(anyhow::Error::msg)?;
-    let wrote = tracked
-        .milestones
-        .open(project, Slug::new(1), &opened)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(wrote.home_file, None);
+    let record = tracked.milestones.open(project, &opened).await?;
+    assert_eq!(record.key, "4");
     assert_eq!(
         sent(&served.await??)?,
         [json!({

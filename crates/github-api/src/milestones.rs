@@ -3,10 +3,11 @@ use std::sync::Arc;
 use github::mapping::Native as At;
 use github::milestone::{self, Assign, Native};
 use home::ProjectId;
-use home::Slug;
 use home::issue::{ReadFailure, SendFailure};
 use home::milestone::{Milestone, Record};
-use home_store::{Keeping, MilestoneStore, Reading, Wrote};
+use home_store::{
+    Keeping, MilestoneStore, Opening, Reading, StoreError, Wrote,
+};
 use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::client::unsent;
@@ -98,15 +99,23 @@ impl Tracker {
 }
 
 impl Milestones {
-    fn client(&self) -> Result<Client, String> {
+    fn client(&self) -> Result<Client, StoreError> {
         self.github
             .client()
             .map_err(|error| refused(read_failure(error)))
     }
 }
 
-fn refused(failure: impl std::fmt::Display) -> String {
-    format!("GitHub's milestones: {failure}")
+fn refused(failure: impl std::fmt::Display) -> StoreError {
+    StoreError::Unavailable {
+        reason: format!("GitHub's milestones: {failure}"),
+    }
+}
+
+fn writer(client: &Client) -> Result<&Client, StoreError> {
+    client
+        .writer()
+        .map_err(|reason| StoreError::Unavailable { reason })
 }
 
 impl MilestoneStore for Milestones {
@@ -120,36 +129,31 @@ impl MilestoneStore for Milestones {
                 .await
                 .map_err(refused)?
                 .into_iter()
-                .map(milestone::record)
+                .map(|native| milestone::record(native).map_err(refused))
                 .collect()
         })
     }
 
-    fn open<'a>(
-        &'a mut self,
-        _: ProjectId,
-        _: Slug,
-        opened: &'a Milestone,
-    ) -> Keeping<'a> {
+    fn open<'a>(&'a self, _: ProjectId, opened: &'a Milestone) -> Opening<'a> {
         Box::pin(async move {
             let client = self.client()?;
-            let writer = client.writer()?;
-            writer
+            let writer = writer(&client)?;
+            let native: Native = writer
                 .reader
-                .post::<_, IgnoredAny>(
+                .post(
                     milestone::route(&writer.repository),
                     Some(&milestone::write(opened)),
                 )
                 .await
                 .map_err(|error| refused(request_error(error)))?;
-            Ok(Wrote::default())
+            milestone::record(native).map_err(refused)
         })
     }
 
-    fn save<'a>(&'a mut self, _: ProjectId, record: &'a Record) -> Keeping<'a> {
+    fn save<'a>(&'a self, _: ProjectId, record: &'a Record) -> Keeping<'a> {
         Box::pin(async move {
             let client = self.client()?;
-            let writer = client.writer()?;
+            let writer = writer(&client)?;
             writer
                 .reader
                 .patch::<IgnoredAny, _, _>(
