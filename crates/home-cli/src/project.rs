@@ -137,17 +137,20 @@ pub fn run(
 }
 
 pub fn answer(root: &Path, args: &[String]) -> Option<(String, u8)> {
-    if let Some(project) = home::backend::requested(args) {
-        return Some(capabilities(root, project));
-    }
-    if let Some((project, data)) = home::backend::board_requested(args) {
-        return Some(board(root, project, data));
-    }
-    if let Some(migration) = home::backend::migration_requested(args) {
-        return Some(migrate_labels(root, migration));
-    }
-    home::backend::access_requested(args)
-        .map(|(project, data)| access(root, project, data))
+    home::backend::requested(args)
+        .map(|project| capabilities(root, project))
+        .or_else(|| {
+            home::backend::board_requested(args)
+                .map(|(project, data)| board(root, project, data))
+        })
+        .or_else(|| {
+            home::backend::migration_requested(args)
+                .map(|migration| migrate_labels(root, migration))
+        })
+        .or_else(|| {
+            home::backend::access_requested(args)
+                .map(|(project, data)| access(root, project, data))
+        })
 }
 
 #[cfg(test)]

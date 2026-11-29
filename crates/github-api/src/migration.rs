@@ -178,17 +178,12 @@ pub async fn migrate(
     let defined = issues.labels().await.map_err(failed("labels"))?;
     let deleted = context.unused(&defined, &found, &plans);
     if !dry_run {
-        for (issue, plan) in read.iter().zip(&plans) {
-            carry_out(&issues, &boards, board, issue, plan)
-                .await
-                .map_err(|error| format!("#{}: {error}", plan.number))?;
-        }
-        for label in &deleted {
-            issues
-                .delete_label(label)
-                .await
-                .map_err(|error| format!("label {label}: {error}"))?;
-        }
+        let migrating = Migrating {
+            issues: &issues,
+            boards: &boards,
+            board,
+        };
+        migrating.carry_out(&read, &plans, &deleted).await?;
     }
     Ok((
         github::migration::report(name, &plans, &deleted, dry_run),
@@ -196,24 +191,71 @@ pub async fn migrate(
     ))
 }
 
-async fn carry_out(
-    issues: &Client,
-    boards: &Client,
-    board: &str,
-    issue: &Issue,
-    plan: &Plan,
-) -> Result<(), AccessError> {
-    if !plan.sets.is_empty() {
+struct Migrating<'a> {
+    issues: &'a Client,
+    boards: &'a Client,
+    board: &'a str,
+}
+
+impl Migrating<'_> {
+    async fn carry_out(
+        &self,
+        read: &[Issue],
+        plans: &[Plan],
+        deleted: &[String],
+    ) -> Result<(), String> {
+        for (issue, plan) in read.iter().zip(plans) {
+            self.issue(issue, plan)
+                .await
+                .map_err(|error| format!("#{}: {error}", plan.number))?;
+        }
+        for label in deleted {
+            self.issues
+                .delete_label(label)
+                .await
+                .map_err(|error| format!("label {label}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    async fn issue(
+        &self,
+        issue: &Issue,
+        plan: &Plan,
+    ) -> Result<(), AccessError> {
+        if !plan.sets.is_empty() {
+            self.set_fields(issue, plan).await?;
+        }
+        let route = format!(
+            "{}/{}",
+            self.issues.repository.issues_route(),
+            plan.number
+        );
+        if let Some(issue_type) = &plan.issue_type {
+            self.issues
+                .reader
+                .patch::<IgnoredAny, _, _>(&route, Some(&Typed { issue_type }))
+                .await
+                .map_err(classify)?;
+        }
+        self.remove_labels(&route, &plan.removed).await
+    }
+
+    async fn set_fields(
+        &self,
+        issue: &Issue,
+        plan: &Plan,
+    ) -> Result<(), AccessError> {
         let item = match &issue.item {
             Some(item) => item.clone(),
-            None => boards.add_item(board, &issue.node).await?,
+            None => self.boards.add_item(self.board, &issue.node).await?,
         };
         for set in &plan.sets {
-            boards
+            self.boards
                 .graphql::<_, IgnoredAny>(
                     SET,
                     BTreeMap::from([
-                        ("board", board),
+                        ("board", self.board),
                         ("item", item.as_str()),
                         ("field", set.field_id.as_str()),
                         ("option", set.option_id.as_str()),
@@ -221,27 +263,27 @@ async fn carry_out(
                 )
                 .await?;
         }
+        Ok(())
     }
-    let route = format!("{}/{}", issues.repository.issues_route(), plan.number);
-    if let Some(issue_type) = &plan.issue_type {
-        issues
-            .reader
-            .patch::<IgnoredAny, _, _>(&route, Some(&Typed { issue_type }))
-            .await
-            .map_err(classify)?;
+
+    async fn remove_labels(
+        &self,
+        route: &str,
+        labels: &[String],
+    ) -> Result<(), AccessError> {
+        for label in labels {
+            let encoded = utf8_percent_encode(label, NON_ALPHANUMERIC);
+            self.issues
+                .reader
+                .delete::<IgnoredAny, _, _>(
+                    format!("{route}/labels/{encoded}"),
+                    None::<&()>,
+                )
+                .await
+                .map_err(classify)?;
+        }
+        Ok(())
     }
-    for label in &plan.removed {
-        let encoded = utf8_percent_encode(label, NON_ALPHANUMERIC);
-        issues
-            .reader
-            .delete::<IgnoredAny, _, _>(
-                format!("{route}/labels/{encoded}"),
-                None::<&()>,
-            )
-            .await
-            .map_err(classify)?;
-    }
-    Ok(())
 }
 
 impl Client {
@@ -300,31 +342,34 @@ impl Client {
         issues: &mut [Issue],
     ) -> Result<(), AccessError> {
         for chunk in issues.chunks_mut(READ_PER_REQUEST) {
-            let ids: Vec<&str> =
-                chunk.iter().map(|issue| issue.node.as_str()).collect();
-            let read: Read = self.graphql(ITEMS, Ids { ids: &ids }).await?;
-            if read.nodes.len() != chunk.len() {
-                return Err(AccessError::RequestFailed);
-            }
-            for (issue, node) in chunk.iter_mut().zip(read.nodes) {
-                let Some(item) = node
-                    .and_then(|issue_node| issue_node.items)
-                    .and_then(|items| {
-                        items
-                            .nodes
-                            .into_iter()
-                            .find(|item| item.project.id == board)
-                    })
-                else {
-                    continue;
-                };
-                issue.found.board = github::board::held(
-                    flow.board(project),
-                    item.values.map_or_default(|values| values.nodes),
-                )
-                .values;
-                issue.item = Some(item.id);
-            }
+            self.items_of(board, flow.board(project), chunk).await?;
+        }
+        Ok(())
+    }
+
+    async fn items_of(
+        &self,
+        board: &str,
+        statuses: &[home::flow::Status],
+        chunk: &mut [Issue],
+    ) -> Result<(), AccessError> {
+        let ids: Vec<&str> =
+            chunk.iter().map(|issue| issue.node.as_str()).collect();
+        let read: Read = self.graphql(ITEMS, Ids { ids: &ids }).await?;
+        if read.nodes.len() != chunk.len() {
+            return Err(AccessError::RequestFailed);
+        }
+        let held = chunk
+            .iter_mut()
+            .zip(read.nodes.into_iter().map(|node| item_on(node, board)))
+            .filter_map(|(issue, item)| item.map(|on| (issue, on)));
+        for (issue, item) in held {
+            issue.found.board = github::board::held(
+                statuses,
+                item.values.map_or_default(|values| values.nodes),
+            )
+            .values;
+            issue.item = Some(item.id);
         }
         Ok(())
     }
@@ -387,6 +432,15 @@ impl Client {
             self.repository.name()
         )
     }
+}
+
+fn item_on(node: Option<OnBoards>, board: &str) -> Option<Item> {
+    node.and_then(|issue| issue.items).and_then(|items| {
+        items
+            .nodes
+            .into_iter()
+            .find(|item| item.project.id == board)
+    })
 }
 
 fn failed(step: &'static str) -> impl Fn(AccessError) -> String {
