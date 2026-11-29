@@ -88,11 +88,8 @@ pub fn write(milestone: &Milestone) -> Write<'_> {
 }
 
 #[must_use]
-pub fn numbered<'a>(
-    held: impl IntoIterator<Item = &'a Native>,
-    title: &str,
-) -> Option<u64> {
-    held.into_iter()
+pub fn numbered(held: &[Native], title: &str) -> Option<u64> {
+    held.iter()
         .find(|native| native.title == title)
         .map(|native| native.number)
 }
