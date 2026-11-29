@@ -60,6 +60,7 @@ fn selection(resource: &str) -> home::backend::Selection {
         ))
         .ok(),
         options: String::new(),
+        board: None,
     }
 }
 

@@ -13,6 +13,7 @@ use home::flow::command::{
     Wanted, asked, homeless, run,
 };
 use home::issue::storage::ReadHome;
+use home::layout::HOME_FILE;
 use home::{Draws, IssueId, UnixMillis};
 use home_store::{CanvasStore, StoreError};
 use project_runtime::tracker::{self, Canvases};
@@ -299,6 +300,7 @@ fn root_from(at: &Path, configuration_query: bool) -> Option<PathBuf> {
     at.ancestors()
         .find(|folder| {
             folder.join(PATH).is_file()
+                || folder.join(HOME_FILE).is_file()
                 || (configuration_query
                     && home_files::has_configuration(folder))
         })

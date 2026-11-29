@@ -33,12 +33,26 @@ fn issue(id: &str, front: &str, body: &str) -> File {
 }
 
 fn inputs(flow: &str, review_status: &str) -> Inputs {
+    inputs_with(
+        flow,
+        review_status,
+        Vec::from([project("7r5n23", "conductor", "")]),
+    )
+}
+
+fn inputs_with(
+    flow: &str,
+    review_status: &str,
+    projects: Vec<(String, Result<String, String>)>,
+) -> Inputs {
     Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        flow: Ok(String::from(flow)),
-        projects: Vec::from([project("7r5n23", "conductor", "")]),
+        configuration: crate::configuration::Configuration::Folders {
+            flow: Ok(String::from(flow)),
+            projects,
+        },
         issues: Vec::from([
             issue(
                 SPEC,
@@ -99,11 +113,15 @@ fn a_broken_rule_reports_at_its_severity_with_its_explanation() {
 
 #[test]
 fn structural_problems_fail_the_check() {
-    let mut broken = inputs(FLOW, "in-progress");
-    broken
-        .projects
-        .push(project("m800gj", "standards", "\"rust\""));
-    broken.projects.push(project("m80000", "other", "\"rust\""));
+    let broken = inputs_with(
+        FLOW,
+        "in-progress",
+        Vec::from([
+            project("7r5n23", "conductor", ""),
+            project("m800gj", "standards", "\"rust\""),
+            project("m80000", "other", "\"rust\""),
+        ]),
+    );
     let report = check(&broken);
     assert!(report.failed());
     assert_eq!(

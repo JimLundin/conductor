@@ -1,6 +1,6 @@
 use crate::ProjectId;
 
-use super::{IssueLocation, inputs, issue_files, issue_stem, project_file};
+use super::{IssueLocation, Layout, inputs, issue_stem, project_file};
 use crate::issue::storage::File;
 
 fn alpha() -> ProjectId {
@@ -18,7 +18,7 @@ fn only_md_files_of_a_project_s_issues_folder_are_issues_by_name() {
         .map(String::from)
         .to_vec();
     assert_eq!(
-        issue_files(&alpha(), names),
+        Layout::Folders.issue_files(&alpha(), names),
         [
             IssueLocation {
                 project: alpha(),
@@ -48,8 +48,10 @@ fn an_issue_file_that_couldn_t_be_read_is_unread_by_its_path() {
         path: format!("projects/a1b2c3/issues/{stem}.md"),
     });
     let made = inputs(
-        Ok(String::from("flow")),
-        Vec::new(),
+        crate::configuration::Configuration::Folders {
+            flow: Ok(String::from("flow")),
+            projects: Vec::new(),
+        },
         Vec::from([
             (read, Ok(String::from("text"))),
             (failed, Err(String::from("denied"))),

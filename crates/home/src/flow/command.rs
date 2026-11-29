@@ -18,6 +18,7 @@ use super::resolve::Mode;
 use super::role::opening;
 use super::snapshot::Snapshot;
 use crate::issue::body::Body;
+use crate::layout::HOME_FILE;
 use crate::prelude::*;
 
 pub const USAGE: &str = "usage: home <command>, from anywhere in the home
@@ -368,7 +369,9 @@ impl Outcome {
 #[must_use]
 pub fn homeless() -> (String, u8) {
     (
-        refusal(&format!("no home here: no folder above holds {PATH}")),
+        refusal(&format!(
+            "no home here: no folder above holds {HOME_FILE} or {PATH}"
+        )),
         2,
     )
 }

@@ -332,6 +332,7 @@ fn backends(repo: &str) -> Backends {
             resource: format!("owner/{repo}"),
             credential: CredentialRef::try_from(format!("host/{repo}")).ok(),
             options: String::new(),
+            board: None,
         }),
         ..Backends::default()
     }

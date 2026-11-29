@@ -28,10 +28,14 @@ use crate::issue::Datum;
 pub const PATH: &str = "docs/agents/flow.toml";
 
 pub fn load(text: &str) -> Result<Flow, String> {
-    let top = At::top();
-    let file: File = toml::from_str::<Value>(text)
+    toml::from_str::<Value>(text)
         .map_err(|err| format!("flow: {err}"))
-        .and_then(|value| decode_at_path(&top, value))?;
+        .and_then(decoded)
+}
+
+pub fn decoded(value: Value) -> Result<Flow, String> {
+    let top = At::top();
+    let file: File = decode_at_path(&top, value)?;
     let mut flow = Flow {
         default_kind: file.default_kind,
         statuses: listed(&top, "status", file.status, |_, read: Status| {

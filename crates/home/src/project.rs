@@ -1,8 +1,9 @@
 use crate::ProjectId;
 use alloc::string::ToString;
 use serde::Deserialize;
+use toml::Value;
 
-use crate::layout::{self, PROJECT_FILE};
+use crate::layout::{Layout, PROJECT_FILE};
 use crate::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,21 +40,49 @@ pub struct Listing {
 
 #[must_use]
 pub fn listed(folders: Vec<(String, Result<String, String>)>) -> Listing {
-    let (mut projects, mut problems) = folders.into_iter().fold(
-        (Vec::new(), Vec::new()),
-        |(mut projects, mut problems), (folder, text)| {
-            match text.and_then(|read| parse(&folder, &read)) {
-                Ok(project) => projects.push(project),
-                Err(problem) => {
-                    problems.push(format!(
-                        "{}: {problem}",
-                        layout::project(&folder)
-                    ));
+    let layout = Layout::Folders;
+    unique(
+        layout,
+        folders
+            .into_iter()
+            .map(|(folder, text)| {
+                text.and_then(|read| parse(&folder, &read))
+                    .map_err(|problem| {
+                        format!("{}: {problem}", layout.project(&folder))
+                    })
+            })
+            .collect(),
+    )
+}
+
+#[must_use]
+pub fn tabled(tables: Vec<(String, Value)>) -> Listing {
+    let layout = Layout::HomeFile;
+    unique(
+        layout,
+        tables
+            .into_iter()
+            .map(|(key, value)| {
+                table(&key, value).map_err(|problem| {
+                    format!("{}: {problem}", layout.project(&key))
+                })
+            })
+            .collect(),
+    )
+}
+
+fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
+    let (mut projects, mut problems): (Vec<Project>, Vec<String>) =
+        read.into_iter().fold(
+            (Vec::new(), Vec::new()),
+            |(mut projects, mut problems), read_project| {
+                match read_project {
+                    Ok(project) => projects.push(project),
+                    Err(problem) => problems.push(problem),
                 }
-            }
-            (projects, problems)
-        },
-    );
+                (projects, problems)
+            },
+        );
     projects.sort_by_key(|project| project.id);
     let (unique, shared): (Vec<Project>, Vec<Project>) =
         projects.iter().cloned().partition(|project| {
@@ -66,7 +95,7 @@ pub fn listed(folders: Vec<(String, Result<String, String>)>) -> Listing {
     problems.extend(shared.iter().map(|project| {
         format!(
             "{}: another project is also called {:?}",
-            layout::project(&project.id.to_string()),
+            layout.project(&project.id.to_string()),
             project.name
         )
     }));
@@ -77,12 +106,32 @@ pub fn listed(folders: Vec<(String, Result<String, String>)>) -> Listing {
 }
 
 pub fn parse(folder: &str, text: &str) -> Result<Project, String> {
-    let id = slug(folder)?;
+    let id = ProjectId::parse(folder).ok_or_else(|| {
+        String::from(
+            "the folder's name is not a project id of 6 base 32 digits",
+        )
+    })?;
     let file = toml::from_str::<File>(text)
         .map_err(|err| format!("{PROJECT_FILE}: {err}"))?;
     file.backends
         .validate()
         .map_err(|problem| format!("{PROJECT_FILE}: {problem:?}"))?;
+    project(id, file)
+}
+
+fn table(key: &str, value: Value) -> Result<Project, String> {
+    let id = ProjectId::parse(key).ok_or_else(|| {
+        String::from("the table's key is not a project id of 6 base 32 digits")
+    })?;
+    let file = File::deserialize(value)
+        .map_err(|err| err.to_string().trim_end().replace('\n', ", "))?;
+    file.backends
+        .validate()
+        .map_err(|problem| format!("{problem:?}"))?;
+    project(id, file)
+}
+
+fn project(id: ProjectId, file: File) -> Result<Project, String> {
     Ok(Project {
         id,
         name: file.name,
@@ -92,14 +141,6 @@ pub fn parse(folder: &str, text: &str) -> Result<Project, String> {
         profiles: file.profiles,
         provides: file.provides,
         backends: file.backends,
-    })
-}
-
-fn slug(folder: &str) -> Result<ProjectId, String> {
-    ProjectId::parse(folder).ok_or_else(|| {
-        String::from(
-            "the folder's name is not a project id of 6 base 32 digits",
-        )
     })
 }
 

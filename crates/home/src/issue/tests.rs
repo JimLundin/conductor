@@ -51,14 +51,16 @@ fn snapshot_with(files: &[File], selection: &str) -> Snapshot {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        flow: Ok(text(include_str!("../flow/test-flow.toml"))),
-        projects: Vec::from([(
-            project().to_string(),
-            Ok(format!(
-                "name = \"conductor\"\ntitle = \"Conductor\"\n\
+        configuration: crate::configuration::Configuration::Folders {
+            flow: Ok(text(include_str!("../flow/test-flow.toml"))),
+            projects: Vec::from([(
+                project().to_string(),
+                Ok(format!(
+                    "name = \"conductor\"\ntitle = \"Conductor\"\n\
                  root = \"e22b7f7b2976650400965d4147ba771675f96076\"\n{selection}",
-            )),
-        )]),
+                )),
+            )]),
+        },
         issues: files.to_vec(),
         unread: Vec::new(),
     })
@@ -482,7 +484,8 @@ fn an_item_is_checked_and_removed_by_its_place() -> Result<(), String> {
 fn an_issue_id_its_file_and_its_status_must_agree() {
     assert_eq!(id_id().to_string(), "00000001");
     assert_eq!(
-        crate::layout::issue_file(&project(), &id_id().to_string()),
+        crate::layout::Layout::Folders
+            .issue_file(&project(), &id_id().to_string()),
         "projects/7r5n23/issues/00000001.md"
     );
     assert_eq!(
@@ -1753,13 +1756,15 @@ mod as_the_command_line {
             unavailable: Vec::new(),
             observed_at: None,
             issuers: crate::tracker::Issuers::default(),
-            flow: Ok(String::from(FLOW)),
-            projects: Vec::from([(
-                String::from(FOLDER),
-                Ok(String::from(
-                    "name = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
-                )),
-            )]),
+            configuration: crate::configuration::Configuration::Folders {
+                flow: Ok(String::from(FLOW)),
+                projects: Vec::from([(
+                    String::from(FOLDER),
+                    Ok(String::from(
+                        "name = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
+                    )),
+                )]),
+            },
             issues: Vec::from([
                 issue(
                     SPEC,

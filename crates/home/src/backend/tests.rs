@@ -9,6 +9,7 @@ fn selected() -> Selection {
         resource: String::from("/projects/local"),
         credential: None,
         options: String::new(),
+        board: None,
     }
 }
 

@@ -22,6 +22,7 @@ fn tracked(id: u64, adapter: &str, resource: &str) -> Project {
                 resource: String::from(resource),
                 credential: None,
                 options: String::new(),
+                board: None,
             }),
             ..Backends::default()
         },

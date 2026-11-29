@@ -25,6 +25,7 @@ fn selection(name: &str) -> Selection {
         resource: String::from("local-project"),
         credential: None,
         options: String::new(),
+        board: None,
     }
 }
 

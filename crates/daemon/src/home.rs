@@ -689,7 +689,7 @@ impl Actor {
             self.issue_context(edit)
                 .open(issue.clone(), new, &client.0)?;
         let project = request.project();
-        let issue_dir = home::layout::issues(&project);
+        let issue_dir = self.home.layout().issues(&project);
         if let Some(opened) = self.created(&issue_dir, edit).await? {
             return Ok((
                 IssueKey {
@@ -781,8 +781,11 @@ impl Actor {
                 .map_err(|reason| HomeRefusal::IssueNotSaved {
                     reason: String::from(reason),
                 })?;
-        let current = read_issue(&self.clone, &storage::path(&request.read()))
-            .map_err(IssueError::Retryable)?;
+        let current = read_issue(
+            &self.clone,
+            &storage::path(self.home.layout(), &request.read()),
+        )
+        .map_err(IssueError::Retryable)?;
         let loaded = home_files::issue(
             flow,
             self.home.ids(),
@@ -866,7 +869,7 @@ impl Actor {
         index: usize,
         target: &home::issue::Read,
     ) -> Result<(), String> {
-        let issue_path = storage::path(target);
+        let issue_path = storage::path(self.home.layout(), target);
         let path = issue_path.as_str();
         let changed =
             changed_at(&self.clone, &self.destination()?.tracking, path)
@@ -950,8 +953,9 @@ impl Actor {
             document,
             Some(commit.marker),
         )?;
-        let target = write_issue(&self.clone, &file.path(), &file.text)?;
-        let result = commit_file(&self.clone, commit).await;
+        let layout = self.home.layout();
+        let target = write_issue(&self.clone, &file.path(layout), &file.text)?;
+        let result = commit_file(&self.clone, layout, commit).await;
         drop(target);
         self.home = self.home.with(commit.change.observation.clone());
         result
@@ -1428,8 +1432,12 @@ async fn changed_at(
         .map_err(|err: std::num::ParseIntError| err.to_string())
 }
 
-async fn commit_file(clone: &Path, commit: &Commit) -> Result<(), String> {
-    let issue_path = storage::path(&commit.target);
+async fn commit_file(
+    clone: &Path,
+    layout: home::layout::Layout,
+    commit: &Commit,
+) -> Result<(), String> {
+    let issue_path = storage::path(layout, &commit.target);
     let relative = issue_path.as_str();
     text(clone, &["add", "--", relative])
         .await

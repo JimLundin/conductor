@@ -6,7 +6,7 @@ use home::canvas::{
     Broken, CanvasEntry, CanvasFile, CanvasKey, CanvasName, Held, Stray,
     StrayReason,
 };
-use home::layout::{self, PROJECTS};
+use home::layout::Layout;
 use home::{IssueId, ProjectId};
 use home_store::{CanvasStore, Putting, StoreError, Wrote};
 
@@ -28,20 +28,24 @@ impl FolderStore {
         Self { root }
     }
 
-    fn issue(project: ProjectId, issue: &IssueId) -> String {
-        format!("{}/{}", layout::issues(&project), segment(issue))
+    fn layout(&self) -> Layout {
+        crate::layout(&self.root)
     }
 
-    fn place(key: &CanvasKey) -> String {
+    fn issue(&self, project: ProjectId, issue: &IssueId) -> String {
+        format!("{}/{}", self.layout().issues(&project), segment(issue))
+    }
+
+    fn place(&self, key: &CanvasKey) -> String {
         format!(
             "{}/{}{SUFFIX}",
-            Self::issue(key.project, &key.issue),
+            self.issue(key.project, &key.issue),
             key.name
         )
     }
 
     fn path(&self, key: &CanvasKey) -> PathBuf {
-        self.root.join(Self::place(key))
+        self.root.join(self.place(key))
     }
 
     fn found(&self, folder: &str) -> Result<Vec<Found>, StoreError> {
@@ -71,7 +75,7 @@ impl FolderStore {
         project: ProjectId,
         issue: &IssueId,
     ) -> Result<Held<CanvasName>, StoreError> {
-        let folder = Self::issue(project, issue);
+        let folder = self.issue(project, issue);
         let mut held = Held::default();
         for found in self.found(&folder)? {
             let named = found
@@ -95,7 +99,7 @@ impl FolderStore {
     }
 
     fn keys(&self, project: ProjectId) -> Result<Held<CanvasKey>, StoreError> {
-        let folder = layout::issues(&project);
+        let folder = self.layout().issues(&project);
         let mut held = Held::default();
         for found in self.found(&folder)?.into_iter().filter(|f| f.folder) {
             let Some(issue) =
@@ -154,7 +158,7 @@ impl CanvasStore for FolderStore {
     fn all(&self) -> Result<Held<CanvasKey>, StoreError> {
         let mut held = Held::default();
         for project in self
-            .found(PROJECTS)?
+            .found(self.layout().issue_folders())?
             .iter()
             .filter(|found| found.folder)
             .filter_map(|found| ProjectId::parse(&found.name))
@@ -229,18 +233,18 @@ impl CanvasStore for FolderStore {
         Box::pin(async move {
             let path = self.path(key);
             fs::create_dir_all(
-                self.root.join(Self::issue(key.project, &key.issue)),
+                self.root.join(self.issue(key.project, &key.issue)),
             )
             .and_then(|()| fs::write(&path, file.encode()))
             .map(|()| Wrote {
-                home_file: Some(Self::place(key)),
+                home_file: Some(self.place(key)),
             })
             .map_err(|error| unavailable(&path, &error))
         })
     }
 
     fn touches(&self, key: &CanvasKey) -> Vec<String> {
-        Vec::from([Self::place(key)])
+        Vec::from([self.place(key)])
     }
 }
 
@@ -310,7 +314,7 @@ mod tests {
 
     fn spoiled(root: &std::path::Path, key: &CanvasKey) {
         let folder = root
-            .join(layout::issues(&key.project))
+            .join(layout::Layout::Folders.issues(&key.project))
             .join(super::segment(&key.issue));
         let made = fs::create_dir_all(&folder).and_then(|()| {
             fs::write(folder.join(format!("{}.json", key.name)), "{}")
@@ -323,7 +327,7 @@ mod tests {
             Plant::Folder { project, issue } => (
                 format!(
                     "{}/{}/notes.json",
-                    layout::issues(project),
+                    layout::Layout::Folders.issues(project),
                     super::segment(issue)
                 ),
                 None,
@@ -331,14 +335,18 @@ mod tests {
             Plant::Unnamed { project, issue } => (
                 format!(
                     "{}/{}",
-                    layout::issues(project),
+                    layout::Layout::Folders.issues(project),
                     super::segment(issue)
                 ),
                 Some(String::from("Bad Name.json")),
             ),
-            Plant::NotAnIssue(project) => {
-                (format!("{}/not an issue", layout::issues(project)), None)
-            }
+            Plant::NotAnIssue(project) => (
+                format!(
+                    "{}/not an issue",
+                    layout::Layout::Folders.issues(project)
+                ),
+                None,
+            ),
         };
         let made = fs::create_dir_all(root.join(&folder)).and_then(|()| {
             file.as_ref().map_or(Ok(()), |named| {

@@ -15,6 +15,7 @@ use crate::canvas::{
     BadName, Block, Canvas, CanvasError, CanvasFile, CanvasKey, CanvasName,
     Held, Stray, StrayReason,
 };
+use crate::configuration::Configuration;
 use crate::flow::check::{Report, check as checked};
 use crate::flow::load;
 use crate::flow::resolve::in_folder;
@@ -50,18 +51,35 @@ const TRACKERS: crate::tracker::Issuers =
         crate::id::Text,
     >("github")]);
 
+fn folders(flow: String) -> Configuration {
+    with_projects(flow, home_projects())
+}
+
+fn home_projects() -> Vec<(String, Result<String, String>)> {
+    Vec::from([(
+        String::from(FOLDER),
+        Ok(format!(
+            "name = \"home\"\ntitle = \"Home\"\nroot = \"{ROOT}\"\n"
+        )),
+    )])
+}
+
+fn with_projects(
+    flow: String,
+    projects: Vec<(String, Result<String, String>)>,
+) -> Configuration {
+    Configuration::Folders {
+        flow: Ok(flow),
+        projects,
+    }
+}
+
 fn home() -> Inputs {
     Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: TRACKERS,
-        flow: Ok(String::from(FLOW)),
-        projects: Vec::from([(
-            String::from(FOLDER),
-            Ok(format!(
-                "name = \"home\"\ntitle = \"Home\"\nroot = \"{ROOT}\"\n"
-            )),
-        )]),
+        configuration: folders(String::from(FLOW)),
         issues: Vec::from([
             issue(
                 SPEC,
@@ -423,7 +441,9 @@ fn a_value_is_read_as_its_field_takes_it() {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        flow: Ok(FLOW.replace("\"priority\"", "\"triage.level\"")),
+        configuration: folders(
+            FLOW.replace("\"priority\"", "\"triage.level\""),
+        ),
         ..home()
     };
     for words in [
@@ -479,7 +499,7 @@ fn the_command_line_says_what_it_did_and_exits_by_how_it_went() {
         homeless(),
         (
             String::from(
-                "home: no home here: no folder above holds docs/agents/flow.toml\n"
+                "home: no home here: no folder above holds home.toml or docs/agents/flow.toml\n"
             ),
             2
         )
@@ -883,7 +903,7 @@ fn home_with(from: &str, to: &str) -> Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        flow: Ok(FLOW.replacen(from, to, 1)),
+        configuration: folders(FLOW.replacen(from, to, 1)),
         ..home()
     }
 }
@@ -2337,19 +2357,30 @@ fn filed(project: &str, id: &str) -> File {
 
 fn two_trackers() -> Inputs {
     let mut inputs = home();
-    inputs
-        .projects
-        .push((String::from(TRACKED), Ok(project_file("standards", true))));
+    inputs.configuration = with_projects(
+        String::from(FLOW),
+        [
+            home_projects(),
+            Vec::from([(
+                String::from(TRACKED),
+                Ok(project_file("standards", true)),
+            )]),
+        ]
+        .concat(),
+    );
     inputs.issues.push(filed(FOLDER, MARKDOWN_ID));
     inputs
 }
 
 fn kept_by_tracker(number: &str) -> Result<Observation, String> {
     let mut inputs = home();
-    inputs.projects = Vec::from([(
-        String::from(TRACKED),
-        Ok(project_file("standards", false)),
-    )]);
+    inputs.configuration = with_projects(
+        String::from(FLOW),
+        Vec::from([(
+            String::from(TRACKED),
+            Ok(project_file("standards", false)),
+        )]),
+    );
     inputs.issues = Vec::from([filed(TRACKED, MARKDOWN_ID)]);
     let project = ProjectId::parse(TRACKED).ok_or("project")?;
     let mut observation = crate::issue::storage::snapshot(inputs)
@@ -2792,9 +2823,17 @@ fn an_id_its_tracker_allows_reads_back_as_itself_in_its_own_project()
 fn a_relation_to_another_project_s_issue_writes_and_reads_its_project_and_id_apart()
 -> Result<(), String> {
     let mut inputs = home();
-    inputs
-        .projects
-        .push((String::from(TRACKED), Ok(project_file("standards", false))));
+    inputs.configuration = with_projects(
+        String::from(FLOW),
+        [
+            home_projects(),
+            Vec::from([(
+                String::from(TRACKED),
+                Ok(project_file("standards", false)),
+            )]),
+        ]
+        .concat(),
+    );
     inputs.issues.push(filed(TRACKED, MARKDOWN_ID));
     let home = inputs.clone().read().snapshot;
     let pair = format!("blocked_by=standards {MARKDOWN_ID}");

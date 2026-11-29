@@ -111,6 +111,7 @@ mod tests {
                     .try_into()
                     .map_err(anyhow::Error::msg)?,
             ),
+            board: None,
         };
         assert_eq!(
             register(

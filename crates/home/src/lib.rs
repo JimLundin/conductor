@@ -7,6 +7,7 @@ mod calendar;
 pub mod canvas;
 pub mod checkout;
 mod clock;
+pub mod configuration;
 pub mod flow;
 mod home;
 pub mod hosting;

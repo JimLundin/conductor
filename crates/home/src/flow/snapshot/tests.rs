@@ -29,17 +29,19 @@ fn inputs(flow: Result<&str, &str>) -> Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        flow: flow.map(String::from).map_err(String::from),
-        projects: Vec::from([
-            (
-                String::from(FOLDER),
-                Ok(String::from(
-                    "name = \"home\"\ntitle = \"Home\"\n\
+        configuration: crate::configuration::Configuration::Folders {
+            flow: flow.map(String::from).map_err(String::from),
+            projects: Vec::from([
+                (
+                    String::from(FOLDER),
+                    Ok(String::from(
+                        "name = \"home\"\ntitle = \"Home\"\n\
                      root = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
-                )),
-            ),
-            (String::from("Bad"), Ok(String::new())),
-        ]),
+                    )),
+                ),
+                (String::from("Bad"), Ok(String::new())),
+            ]),
+        },
         issues: Vec::from([task("open")]),
         unread: Vec::from([String::from("projects/x/issues/y.md: denied")]),
     }

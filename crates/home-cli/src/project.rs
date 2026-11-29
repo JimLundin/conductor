@@ -129,6 +129,7 @@ mod tests {
             "name = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n{options}"
         );
         home::flow::snapshot::Snapshot::of(home::flow::snapshot::Inputs {
+            layout: home::layout::Layout::Folders,
             flow,
             projects: home::project::listed(vec![(
                 String::from("a1b2c3"),

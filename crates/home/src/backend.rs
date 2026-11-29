@@ -45,6 +45,8 @@ pub struct Selection {
     pub credential: Option<CredentialRef>,
     #[serde(default)]
     pub options: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
 }
 
 #[derive(

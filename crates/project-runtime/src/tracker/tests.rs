@@ -63,6 +63,7 @@ fn home() -> Snapshot {
         ))
     };
     Snapshot::of(Inputs {
+        layout: home::layout::Layout::Folders,
         flow: home::flow::load(FLOW),
         projects: home::project::listed(Vec::from([
             (String::from(MARKDOWN), project("home", "")),

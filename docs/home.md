@@ -115,6 +115,13 @@ Session  starting ─► idle ⇄ running ─► closed ─► removed (with its
 The home is the owner's home repository, `JimLundin/home`. Every node keeps
 a clone in `<data>/home-repo`.
 
+- **`home.toml`** at the root, when present, holds the flow, the default
+  board as a top-level `[[status]]` list, and one `[projects.<id>]` table
+  per project with the fields `project.toml` holds. A GitHub project's
+  `[projects.<id>.backends.tracker]` table may also name its `board`. The
+  Markdown tracker's issues then live in `issues/<id>/<issue>.md`, and
+  `home repos scan` adds new projects to `home.toml`. Without `home.toml`,
+  the home reads the older layout below.
 - **`projects/<id>/project.toml`** describes a project: its `name`,
   `title`, `root` commit, `remote` (absent when local only) and `profiles`.
   The folder is named by the project's id, so renaming a project changes

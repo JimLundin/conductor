@@ -207,6 +207,7 @@ fn setup(
         resource: resource.into(),
         credential: None,
         options: String::new(),
+        board: None,
     };
     registry
         .register_tracker(

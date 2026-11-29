@@ -1,33 +1,95 @@
 use crate::ProjectId;
-use alloc::string::ToString;
 
+use crate::configuration::Configuration;
 use crate::issue::storage::File;
 use crate::issue::storage::Inputs;
 use crate::prelude::*;
 use crate::tracker::{Issuer, Issuers};
 
+pub const HOME_FILE: &str = "home.toml";
+
+pub const ISSUES: &str = "issues";
+
 pub const PROJECTS: &str = "projects";
 
 pub const PROJECT_FILE: &str = "project.toml";
 
-#[must_use]
-pub fn project(folder: &str) -> String {
-    format!("{PROJECTS}/{folder}")
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Layout {
+    HomeFile,
+    #[default]
+    Folders,
+}
+
+impl Layout {
+    #[must_use]
+    pub const fn of(home_file: bool) -> Self {
+        if home_file {
+            Self::HomeFile
+        } else {
+            Self::Folders
+        }
+    }
+
+    #[must_use]
+    pub const fn configuration(self) -> &'static str {
+        match self {
+            Self::HomeFile => HOME_FILE,
+            Self::Folders => "projects/",
+        }
+    }
+
+    #[must_use]
+    pub fn project(self, id: &str) -> String {
+        match self {
+            Self::HomeFile => format!("{HOME_FILE} [{PROJECTS}.{id}]"),
+            Self::Folders => format!("{PROJECTS}/{id}"),
+        }
+    }
+
+    #[must_use]
+    pub const fn issue_folders(self) -> &'static str {
+        match self {
+            Self::HomeFile => ISSUES,
+            Self::Folders => PROJECTS,
+        }
+    }
+
+    #[must_use]
+    pub fn issues(self, of: &ProjectId) -> String {
+        match self {
+            Self::HomeFile => format!("{ISSUES}/{of}"),
+            Self::Folders => format!("{PROJECTS}/{of}/{ISSUES}"),
+        }
+    }
+
+    #[must_use]
+    pub fn issue_file(self, of: &ProjectId, stem: &str) -> String {
+        format!("{}/{stem}.md", self.issues(of))
+    }
+
+    #[must_use]
+    pub fn issue_files(
+        self,
+        of: &ProjectId,
+        mut names: Vec<String>,
+    ) -> Vec<IssueLocation> {
+        names.sort();
+        names
+            .iter()
+            .filter_map(|name| issue_stem(name))
+            .map(|stem| IssueLocation {
+                project: *of,
+                stem: String::from(stem),
+                path: self.issue_file(of, stem),
+            })
+            .collect()
+    }
 }
 
 #[must_use]
 pub fn project_file(folder: &str) -> String {
-    format!("{}/{PROJECT_FILE}", project(folder))
-}
-
-#[must_use]
-pub fn issues(of: &ProjectId) -> String {
-    format!("{}/issues", project(&of.to_string()))
-}
-
-#[must_use]
-pub fn issue_file(of: &ProjectId, stem: &str) -> String {
-    format!("{}/{stem}.md", issues(of))
+    format!("{PROJECTS}/{folder}/{PROJECT_FILE}")
 }
 
 #[must_use]
@@ -43,26 +105,8 @@ pub struct IssueLocation {
 }
 
 #[must_use]
-pub fn issue_files(
-    of: &ProjectId,
-    mut names: Vec<String>,
-) -> Vec<IssueLocation> {
-    names.sort();
-    names
-        .iter()
-        .filter_map(|name| issue_stem(name))
-        .map(|stem| IssueLocation {
-            project: *of,
-            stem: String::from(stem),
-            path: issue_file(of, stem),
-        })
-        .collect()
-}
-
-#[must_use]
 pub fn inputs(
-    flow: Result<String, String>,
-    projects: Vec<(String, Result<String, String>)>,
+    configuration: Configuration,
     issues: Vec<(IssueLocation, Result<String, String>)>,
     tracked: Issuers,
 ) -> Inputs {
@@ -94,8 +138,7 @@ pub fn inputs(
         },
     );
     Inputs {
-        flow,
-        projects,
+        configuration,
         issues: files,
         unavailable,
         observed_at: None,

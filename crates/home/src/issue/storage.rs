@@ -1,9 +1,11 @@
 use super::document::{Document, relation_value, targets};
 use super::{ID, KIND, STAGE, STATUS, TITLE};
+use crate::configuration::{Configuration, Configured};
 use crate::flow::graph::{Problem, branch_of};
 use crate::flow::snapshot::{Inputs as DomainInputs, Snapshot};
 use crate::flow::{FieldRole, Flow};
 use crate::issue::{Datum, Issue, Observation};
+use crate::layout::Layout;
 use crate::prelude::*;
 use crate::tracker::{Ids, Issuer, Issuers};
 use crate::{IssueId, ProjectId, Slug, UnixMillis, UnixSecs};
@@ -122,8 +124,7 @@ fn datum(value: Value) -> Result<Datum, String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inputs {
-    pub flow: Result<String, String>,
-    pub projects: Vec<(String, Result<String, String>)>,
+    pub configuration: Configuration,
     pub issues: Vec<File>,
     pub unavailable: Vec<super::Unreadable>,
     pub observed_at: Option<UnixMillis>,
@@ -140,11 +141,11 @@ pub struct ReadHome {
 impl Inputs {
     #[must_use]
     pub fn read(self) -> ReadHome {
-        let flow = self
-            .flow
-            .and_then(|text| crate::flow::load(&text))
-            .map_err(|problem| format!("{}: {problem}", crate::flow::PATH));
-        let projects = crate::project::listed(self.projects);
+        let Configured {
+            layout,
+            flow,
+            projects,
+        } = self.configuration.read();
         let ids = self.issuers.ids(&projects.projects);
         let mut documents = Vec::new();
         let mut issues: Vec<Result<Observation, Problem>> =
@@ -180,6 +181,7 @@ impl Inputs {
         }
         ReadHome {
             snapshot: Snapshot::of(DomainInputs {
+                layout,
                 flow,
                 projects,
                 issues,
@@ -280,19 +282,19 @@ pub fn load(
 
 impl File {
     #[must_use]
-    pub fn path(&self) -> String {
-        crate::layout::issue_file(&self.project, &self.stem)
+    pub fn path(&self, layout: Layout) -> String {
+        layout.issue_file(&self.project, &self.stem)
     }
 
     #[must_use]
-    pub fn folder(&self) -> String {
-        crate::layout::issues(&self.project)
+    pub fn folder(&self, layout: Layout) -> String {
+        layout.issues(&self.project)
     }
 }
 
 #[must_use]
-pub fn path(target: &super::Read) -> String {
-    crate::layout::issue_file(&target.project, &target.issue.to_string())
+pub fn path(layout: Layout, target: &super::Read) -> String {
+    layout.issue_file(&target.project, &target.issue.to_string())
 }
 
 pub fn encode(

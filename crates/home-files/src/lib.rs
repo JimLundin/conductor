@@ -7,9 +7,10 @@ use home::ProjectId;
 use home::checkout::Root;
 use vcs::discovery::Probe;
 
+use home::configuration::Configuration;
 use home::flow::PATH;
 use home::issue::{self, storage};
-use home::layout::{self, IssueLocation};
+use home::layout::{self, IssueLocation, Layout};
 use home::skills;
 use home::tracker::{Ids, Issuers};
 
@@ -19,11 +20,17 @@ mod store;
 pub use store::FolderStore;
 
 #[must_use]
+pub fn layout(root: &Path) -> Layout {
+    Layout::of(root.join(layout::HOME_FILE).is_file())
+}
+
+#[must_use]
 pub fn has_configuration(root: &Path) -> bool {
-    folders(&root.join(layout::PROJECTS)).iter().any(|folder| {
-        ProjectId::parse(folder).is_some()
-            && root.join(layout::project_file(folder)).is_file()
-    })
+    layout(root) == Layout::HomeFile
+        || folders(&root.join(layout::PROJECTS)).iter().any(|folder| {
+            ProjectId::parse(folder).is_some()
+                && root.join(layout::project_file(folder)).is_file()
+        })
 }
 
 #[must_use]
@@ -31,21 +38,21 @@ pub fn configuration(
     root: &Path,
     issuers: Issuers,
 ) -> home::flow::snapshot::Snapshot {
-    layout::inputs(text(root, PATH), project_files(root), Vec::new(), issuers)
+    layout::inputs(configured(root), Vec::new(), issuers)
         .read()
         .snapshot
 }
 
 #[must_use]
 pub fn read(root: &Path, issuers: Issuers) -> storage::ReadHome {
-    let projects = project_files(root);
-    let records = projects
+    let configuration = configured(root);
+    let at = configuration.layout();
+    let records = folders(&root.join(at.issue_folders()))
         .iter()
-        .filter_map(|(folder, _)| ProjectId::parse(folder))
-        .flat_map(|project| issues(root, project))
+        .filter_map(|folder| ProjectId::parse(folder))
+        .flat_map(|project| issues(root, at, project))
         .collect();
-    let mut inputs =
-        layout::inputs(text(root, PATH), projects, records, issuers);
+    let mut inputs = layout::inputs(configuration, records, issuers);
     inputs.observed_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -53,14 +60,22 @@ pub fn read(root: &Path, issuers: Issuers) -> storage::ReadHome {
     inputs.read()
 }
 
-fn project_files(root: &Path) -> Vec<(String, Result<String, String>)> {
-    folders(&root.join(layout::PROJECTS))
-        .into_iter()
-        .map(|folder| {
-            let read = text(root, &layout::project_file(&folder));
-            (folder, read)
-        })
-        .collect()
+fn configured(root: &Path) -> Configuration {
+    match layout(root) {
+        Layout::HomeFile => {
+            Configuration::HomeFile(text(root, layout::HOME_FILE))
+        }
+        Layout::Folders => Configuration::Folders {
+            flow: text(root, PATH),
+            projects: folders(&root.join(layout::PROJECTS))
+                .into_iter()
+                .map(|folder| {
+                    let read = text(root, &layout::project_file(&folder));
+                    (folder, read)
+                })
+                .collect(),
+        },
+    }
 }
 
 #[must_use]
@@ -138,12 +153,13 @@ pub fn names(path: &Path) -> Vec<String> {
 
 fn issues(
     root: &Path,
+    at: Layout,
     project: ProjectId,
 ) -> Vec<(IssueLocation, Result<String, String>)> {
-    let names = entries(&root.join(layout::issues(&project)))
+    let names = entries(&root.join(at.issues(&project)))
         .map(|(name, _)| name)
         .collect();
-    layout::issue_files(&project, names)
+    at.issue_files(&project, names)
         .into_iter()
         .map(|file| {
             let read = text(root, &file.path);
