@@ -29,6 +29,7 @@ mod relations;
 mod writes;
 
 pub use footer::carries;
+pub use milestone::following;
 pub use writes::{opening, settling, writes};
 
 pub const AUTHORITY: &str = "https://api.github.com";

@@ -91,6 +91,13 @@ pub trait IssueTracker: Send + Sync {
         issue: Lookup,
         write: IssueWrite,
     ) -> SendCompletion<'_, ()>;
+    fn following(
+        &self,
+        _observed: &NativeIssue,
+        _milestone: Option<&str>,
+    ) -> Option<IssueWrite> {
+        None
+    }
     fn opening(
         &self,
         change: &Change,

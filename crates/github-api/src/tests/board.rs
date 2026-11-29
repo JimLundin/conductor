@@ -9,7 +9,8 @@ use crate::board::set_up;
 use crate::inspect::inspect_project;
 
 const PROJECT: &str = "7w85je";
-const FLOW: &str = include_str!("../../../home/src/flow/test-flow.toml");
+pub(super) const FLOW: &str =
+    include_str!("../../../home/src/flow/test-flow.toml");
 pub(super) const ISSUES: &str = "Bearer issues-fixture";
 pub(super) const BOARDS: &str = "Bearer boards-fixture";
 const OPEN: &str = "/repos/owner/work/issues?state=open&per_page=100&page=1";

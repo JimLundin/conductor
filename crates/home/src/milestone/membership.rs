@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::{Record, State, named};
 use crate::flow::check::Finding;
-use crate::flow::command::{self, subject};
+use crate::flow::command::{self, Change, Mutation, subject};
 use crate::flow::snapshot::Snapshot;
 use crate::flow::{Flow, Role, Severity, Shape};
 use crate::issue::Issue;
@@ -65,6 +65,61 @@ pub fn of<'a>(
     own(holder).map(|title| Membership {
         project: holder.project,
         title,
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Follower<'a> {
+    pub issue: &'a Issue,
+    pub title: Option<&'a str>,
+}
+
+#[must_use]
+pub fn followers<'a>(
+    flow: &Flow,
+    issues: &'a [Issue],
+    change: &Change,
+) -> Vec<Follower<'a>> {
+    let project = change.observation.project();
+    let id = change.observation.id();
+    let Some(changed) = issues
+        .iter()
+        .find(|held| held.project == project && held.id == *id)
+    else {
+        return Vec::new();
+    };
+    let reparented = change.mutations.iter().any(|mutation| match mutation {
+        Mutation::Relate { relation, .. } => hierarchy(flow, changed, relation),
+        Mutation::Set { field, .. } => hierarchy(flow, changed, field),
+        _ => false,
+    });
+    let milestoned = change.mutations.iter().any(
+        |mutation| matches!(mutation, Mutation::Set { field, .. } if field == FIELD),
+    );
+    let children = issues.iter().filter(|held| {
+        milestoned
+            && followed(flow, held)
+                .is_some_and(|key| key.project == project && key.id == *id)
+    });
+    reparented
+        .then_some(changed)
+        .into_iter()
+        .chain(children)
+        .filter(|issue| {
+            followed(flow, issue).is_none_or(|key| key.project == issue.project)
+        })
+        .map(|issue| Follower {
+            issue,
+            title: of(flow, issues, issue).map(|membership| membership.title),
+        })
+        .collect()
+}
+
+fn hierarchy(flow: &Flow, issue: &Issue, name: &str) -> bool {
+    flow.relations.iter().any(|relation| {
+        relation.shape == Shape::Hierarchy
+            && relation.name == name
+            && relation.starts_from(&issue.kind)
     })
 }
 

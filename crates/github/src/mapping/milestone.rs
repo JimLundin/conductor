@@ -27,6 +27,23 @@ pub(super) fn overlay(
     }
 }
 
+#[must_use]
+pub fn following(
+    config: &Configuration,
+    observed: &NativeIssue,
+    title: Option<&str>,
+) -> Option<IssueWrite> {
+    config
+        .fields
+        .iter()
+        .any(|mapping| mapping.source == FieldSource::Milestone)
+        .then(|| {
+            title
+                .map_or(Wanted::Cleared, |held| Wanted::Set(String::from(held)))
+        })?
+        .write(observed.milestone.as_deref())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Wanted {
     Kept,

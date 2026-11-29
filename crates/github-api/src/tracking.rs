@@ -531,6 +531,14 @@ impl IssueTracker for Tracker {
         mapping::opening(&self.flow, &self.config, change, &handle.to_string())
     }
 
+    fn following(
+        &self,
+        observed: &NativeIssue,
+        milestone: Option<&str>,
+    ) -> Option<IssueWrite> {
+        mapping::following(&self.config, observed, milestone)
+    }
+
     fn settling(&self, change: &Change) -> Result<Vec<IssueWrite>, String> {
         mapping::settling(&self.flow, &self.config, change)
     }

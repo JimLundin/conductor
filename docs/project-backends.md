@@ -102,12 +102,15 @@ list` reads them all, open and closed, and a milestone's key is its
 number; `new` creates one and `close` sets its state. The flow's
 `milestone` field is the issue's native milestone, named by title. A
 spec or a standalone issue reads its native milestone into the field, and
-an issue with a parent reads none, since it follows its spec. Setting a
-spec's milestone, or clearing or moving it, sends the same native
-milestone to each sub-issue in the repository first and then to the spec,
-so the board's Milestone field groups a spec with its children. The
-revision covers the milestone, so a rerun finds a spec that already holds
-it done.
+an issue with a parent reads none, since it follows its spec. Each issue
+gets its spec's native milestone as a journaled edit of its own, planned
+from `membership::followers`: when it opens with a parent, when its parent
+changes, and when its spec's milestone is set, moved or cleared. That way
+the board's Milestone field groups a spec with its children. A sub-issue
+in another repository keeps its own, since native milestones belong to
+one repository. The revision covers the milestone, so a rerun skips each
+issue that already holds it and sends only the writes that failed, and an
+undo restores each issue's earlier milestone.
 
 An issue edit, `Project::edit_issue`, such as `home issue set my-project 42
 parent=40`, sends its label, title, body and state writes first. It then
