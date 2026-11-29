@@ -93,6 +93,26 @@ impl Project<'_> {
         attempt(tracker, operations, (handle, intent), true).await
     }
 
+    pub async fn log_unlogged_move(
+        &self,
+        operations: &Operations,
+        fresh: Handle,
+        issue: Lookup,
+    ) -> Result<Option<Comment>, WriteError> {
+        let moved = self
+            .writer()?
+            .unlogged_move(issue.clone())
+            .await
+            .map_err(WriteError::Read)?;
+        match moved {
+            Some(entry) => self
+                .append_note(operations, fresh, issue, &entry)
+                .await
+                .map(Some),
+            None => Ok(None),
+        }
+    }
+
     pub async fn write_comment(
         &self,
         operations: &Operations,

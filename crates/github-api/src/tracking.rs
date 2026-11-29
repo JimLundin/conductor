@@ -348,8 +348,22 @@ impl Tracker {
         &self,
         request: Lookup,
     ) -> Result<Observation, ReadFailure> {
-        let (record, status_set) = match self.located(&request).await? {
-            Located::Gone(observation) => return Ok(*observation),
+        Ok(self.observed(&request).await?.0)
+    }
+
+    async fn unlogged(
+        &self,
+        request: Lookup,
+    ) -> Result<Option<Entry>, ReadFailure> {
+        Ok(self.observed(&request).await?.1)
+    }
+
+    async fn observed(
+        &self,
+        request: &Lookup,
+    ) -> Result<(Observation, Option<Entry>), ReadFailure> {
+        let (record, status_set) = match self.located(request).await? {
+            Located::Gone(observation) => return Ok((*observation, None)),
             Located::Found(record, held) => (*record, held.status_set),
         };
         let number = record
@@ -357,8 +371,8 @@ impl Tracker {
             .tracked::<IssueNumber>()
             .ok_or(ReadFailure::InvalidResponse)?
             .get();
-        let mut observed = self.verified(&request, record)?;
-        match self.posted(number).await {
+        let mut observed = self.verified(request, record)?;
+        let moved = match self.posted(number).await {
             Ok(posted) => mapping::logged(
                 &mut observed,
                 posted,
@@ -369,9 +383,10 @@ impl Tracker {
                 observed.completeness.notes = Coverage::Incomplete {
                     reason: failure.to_string(),
                 };
+                None
             }
-        }
-        Ok(observed)
+        };
+        Ok((observed, moved))
     }
 
     pub(crate) async fn current(
@@ -552,6 +567,13 @@ impl IssueTracker for Tracker {
 
     fn logged(&self, entry: &Entry, handle: Handle) -> String {
         github::log::comment(entry, &handle.marker())
+    }
+
+    fn unlogged_move(
+        &self,
+        issue: Lookup,
+    ) -> IssueCompletion<'_, Option<Entry>> {
+        Box::pin(self.unlogged(issue))
     }
 
     fn plan_relation(

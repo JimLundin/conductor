@@ -110,6 +110,12 @@ pub trait IssueTracker: Send + Sync {
         handle: Handle,
     ) -> IssueCompletion<'_, Openings>;
     fn logged(&self, entry: &issue::Entry, handle: Handle) -> String;
+    fn unlogged_move(
+        &self,
+        _issue: Lookup,
+    ) -> IssueCompletion<'_, Option<issue::Entry>> {
+        Box::pin(async { Ok(None) })
+    }
     fn plan_relation(
         &self,
         issue: Lookup,

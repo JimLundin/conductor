@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 
 use github::access::Repository;
 use home::flow::command::Mutation;
+use home::backend::Capability;
 use home::issue::{Entry, IssueState, LogEvent, NativeIssue, Part};
+use home::operations::Handle;
 use project_runtime::IssueTracker as _;
 use serde_json::{Value, json};
 
-use super::comments::comment;
+use super::comments::{CREATED, Writer, comment, posted, sent as created};
 use super::edits::Editor;
 use super::tracking::{issue, lookup, reply, tracker};
 use super::{Exchange, exchanges};
@@ -224,17 +226,92 @@ async fn an_issue_githubs_workflow_moved_to_done_on_close_reads_as_done_with_the
         return Err(anyhow::anyhow!("unreadable: {:?}", observed.findings));
     };
     assert_eq!(issue.status, "done");
-    assert_eq!(
-        issue.log.last(),
-        Some(&Entry {
-            at: Some(String::from("2026-11-03T08:00:00Z")),
-            by: Some(String::from("github")),
-            event: LogEvent::Status {
-                from: String::from("review"),
-                to: String::from("done"),
-            },
-            text: String::from("GitHub set the board's Status"),
-        })
+    assert_eq!(issue.log.last(), Some(&moved_by_github()));
+    Ok(())
+}
+
+fn moved_by_github() -> Entry {
+    Entry {
+        at: Some(String::from("2026-11-03T08:00:00Z")),
+        by: Some(String::from("github")),
+        event: LogEvent::Status {
+            from: String::from("review"),
+            to: String::from("done"),
+        },
+        text: String::from("GitHub set the board's Status"),
+    }
+}
+
+fn handle(id: u128) -> Handle {
+    Handle {
+        owner: [7; 32],
+        id: home::issue::EditId(id),
+    }
+}
+
+#[tokio::test]
+async fn the_next_note_after_github_moved_an_issue_to_done_first_posts_the_move_signed_github_and_a_later_read_shows_it_once()
+-> anyhow::Result<()> {
+    let built = comment(
+        2,
+        "<!-- conductor-log\nop\n-->\n2026-11-02T09:00:00Z laptop·cli status active→review: built\n",
+        "2026-11-02T09:00:00Z",
     );
+    let (first, second) = (handle(41), handle(42));
+    let note = Entry {
+        at: Some(String::from("2026-11-04T08:00:00Z")),
+        by: Some(String::from("laptop·cli")),
+        event: LogEvent::Note,
+        text: String::from("followed up"),
+    };
+    let marking = on_board("http://127.0.0.1:9")?;
+    let moved_body = marking.logged(&moved_by_github(), first);
+    let note_body = marking.logged(&note, second);
+    let moved = comment(3, &moved_body, "2026-11-04T08:00:00Z");
+    let noted = comment(4, &note_body, "2026-11-04T08:00:01Z");
+    let before = json!([built.clone()]);
+    let between = json!([built.clone(), moved.clone()]);
+    let after = json!([built, moved.clone(), noted.clone()]);
+    let (base, served) = exchanges(vec![
+        reply(ISSUE, 200, &state(Some("completed"))),
+        held(Some("Done")),
+        reply(COMMENTS, 200, &before),
+        reply(COMMENTS, 200, &before),
+        reply(COMMENTS, 200, &before),
+        created("POST", CREATED, &moved),
+        reply(COMMENTS, 200, &between),
+        reply(COMMENTS, 200, &between),
+        reply(COMMENTS, 200, &between),
+        created("POST", CREATED, &noted),
+        reply(COMMENTS, 200, &after),
+        reply(ISSUE, 200, &state(Some("completed"))),
+        held(Some("Done")),
+        reply(COMMENTS, 200, &after),
+    ])
+    .await?;
+    let writer = Writer::with(
+        on_board(&base)?,
+        Vec::from([Capability::ReadIssues, Capability::WriteIssues]),
+    )?;
+    let project = writer.registry.project(&writer.backends);
+    let issue = lookup("146")?;
+    project
+        .log_unlogged_move(&writer.operations, first, issue.clone())
+        .await?;
+    project
+        .append_note(&writer.operations, second, issue.clone(), &note)
+        .await?;
+    let observed = on_board(&base)?.read(issue).await?;
+    assert_eq!(posted(&served.await??), [moved_body, note_body]);
+    let IssueState::Valid { issue, .. } = observed.state else {
+        return Err(anyhow::anyhow!("unreadable: {:?}", observed.findings));
+    };
+    let github = issue
+        .log
+        .iter()
+        .filter(|entry| entry.by.as_deref() == Some("github"))
+        .collect::<Vec<_>>();
+    assert_eq!(github, [&moved_by_github()]);
+    assert_eq!(issue.log.last(), Some(&note));
     Ok(())
 }
