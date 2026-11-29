@@ -38,6 +38,7 @@ pub(super) fn configuration(
         namespace,
         defaults,
         fields,
+        board: false,
     })
 }
 

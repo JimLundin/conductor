@@ -1,6 +1,7 @@
+use crate::board;
 use crate::configuration::{Configuration, FieldSource};
 use alloc::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
     vec::Vec,
@@ -15,15 +16,20 @@ use home::issue::{
 
 const FOOTER: &str = "project-data";
 
+const PRIORITY: &str = "priority";
+
 struct Planned<'a> {
     flow: &'a Flow,
     config: &'a Configuration,
     observed: &'a NativeIssue,
     labels: Vec<String>,
+    board: BTreeMap<String, String>,
     open: bool,
+    reason: &'static str,
     title: Option<String>,
     human: Option<Body>,
     footer: Option<toml::Table>,
+    issue_type: Option<String>,
 }
 
 pub fn writes(
@@ -37,10 +43,13 @@ pub fn writes(
         config,
         observed,
         labels: observed.labels.clone(),
+        board: observed.board.clone(),
         open: observed.open,
+        reason: "completed",
         title: None,
         human: None,
         footer: None,
+        issue_type: None,
     };
     for mutation in mutations {
         planned.apply(mutation)?;
@@ -54,26 +63,56 @@ pub fn opening(
     change: &Change,
     operation: &str,
 ) -> Result<IssueCreate, String> {
+    opened(flow, config, change, operation).map(|(create, _)| create)
+}
+
+pub fn settling(
+    flow: &Flow,
+    config: &Configuration,
+    change: &Change,
+) -> Result<Vec<IssueWrite>, String> {
+    let (_, board) = opened(flow, config, change, "")?;
+    Ok(board
+        .into_iter()
+        .map(|(field, to)| IssueWrite::Board {
+            field,
+            from: None,
+            to,
+        })
+        .collect())
+}
+
+fn opened(
+    flow: &Flow,
+    config: &Configuration,
+    change: &Change,
+    operation: &str,
+) -> Result<(IssueCreate, BTreeMap<String, String>), String> {
     let (issue, body) = change.observation.editable()?;
     let blank = NativeIssue {
         title: String::new(),
+        issue_type: None,
         body: String::new(),
         labels: Vec::new(),
         open: true,
         reason: None,
+        board: BTreeMap::new(),
     };
     let mut planned = Planned {
         flow,
         config,
         observed: &blank,
         labels: Vec::new(),
+        board: BTreeMap::new(),
         open: true,
+        reason: "completed",
         title: None,
         human: Some(Body::of(&body.body_text())),
         footer: None,
+        issue_type: None,
     };
     planned.label(KIND, &issue.kind)?;
-    if issue.status != config.defaults.open {
+    if issue.status != config.defaults.open && !config.board {
         planned.label(STATUS, &issue.status)?;
     }
     if let Some(stage) = &issue.stage {
@@ -86,15 +125,25 @@ pub fn opening(
             other => planned.apply(other)?,
         }
     }
+    if config.board
+        && let Some(Datum::Text(priority)) = issue.fields.get(PRIORITY)
+        && !planned.board.contains_key(board::PRIORITY)
+    {
+        planned.label(PRIORITY, priority)?;
+    }
     planned.footer()?.insert(
         String::from("operation"),
         toml::Value::String(String::from(operation)),
     );
-    Ok(IssueCreate {
-        title: issue.title.clone(),
-        body: planned.written_body()?.unwrap_or_default(),
-        labels: planned.labels,
-    })
+    Ok((
+        IssueCreate {
+            title: issue.title.clone(),
+            body: planned.written_body()?.unwrap_or_default(),
+            labels: planned.labels,
+            issue_type: planned.issue_type,
+        },
+        planned.board,
+    ))
 }
 
 impl Planned<'_> {
@@ -125,22 +174,14 @@ impl Planned<'_> {
 
     fn apply(&mut self, mutation: &Mutation) -> Result<(), String> {
         match mutation {
-            Mutation::Move { part, to } => {
-                let field = match part {
-                    Part::Stage => STAGE,
-                    Part::Status => STATUS,
-                };
-                self.label(field, to)?;
-                if *part == Part::Status {
-                    self.open = !matches!(
-                        self.flow
-                            .status(self.config.project, to)
-                            .map(|status| status.role),
-                        Some(Role::Terminal | Role::Dropped)
-                    );
-                }
-                Ok(())
-            }
+            Mutation::Move {
+                part: Part::Stage,
+                to,
+            } => self.label(STAGE, to),
+            Mutation::Move {
+                part: Part::Status,
+                to,
+            } => self.status(to),
             Mutation::Set { field, value } => self.set(field, value),
             Mutation::Title(title) => {
                 self.title = Some(title.clone());
@@ -170,6 +211,46 @@ impl Planned<'_> {
         }
     }
 
+    fn status(&mut self, to: &str) -> Result<(), String> {
+        let role = self
+            .flow
+            .status(self.config.project, to)
+            .map(|status| status.role)
+            .ok_or_else(|| format!("no status is called {to:?}"))?;
+        if self.config.board {
+            self.unlabel(STATUS);
+            self.board
+                .insert(String::from(crate::board::STATUS), String::from(to));
+        } else {
+            self.label(STATUS, to)?;
+        }
+        self.open = !matches!(role, Role::Terminal | Role::Dropped);
+        self.reason = if role == Role::Dropped {
+            "not_planned"
+        } else {
+            "completed"
+        };
+        Ok(())
+    }
+
+    fn unlabel(&mut self, field: &str) {
+        let managed: Vec<String> = self
+            .config
+            .fields
+            .iter()
+            .filter(|mapping| mapping.name == field)
+            .filter_map(|mapping| match &mapping.source {
+                FieldSource::ManagedLabels { values } => Some(values),
+                _ => None,
+            })
+            .flat_map(|values| {
+                values.values().map(|label| label.to_lowercase())
+            })
+            .collect();
+        self.labels
+            .retain(|label| !managed.contains(&label.to_lowercase()));
+    }
+
     fn label(&mut self, field: &str, value: &str) -> Result<(), String> {
         let values = self
             .config
@@ -184,6 +265,18 @@ impl Planned<'_> {
         let wanted = values
             .get(value)
             .ok_or_else(|| format!("no GitHub label maps {field} {value:?}"))?;
+        if self.config.board && field == KIND {
+            self.unlabel(field);
+            self.issue_type = Some(String::from(value));
+            return Ok(());
+        }
+        if self.config.board
+            && let Some(name) = board::field_of(field)
+        {
+            self.unlabel(field);
+            self.board.insert(String::from(name), String::from(value));
+            return Ok(());
+        }
         let others: Vec<String> = values
             .values()
             .filter(|label| *label != wanted)
@@ -337,9 +430,10 @@ impl Planned<'_> {
                 .cloned()
                 .map(IssueWrite::RemoveLabel),
         );
+        writes.extend(self.retyped());
         match (observed.open, self.open) {
             (true, false) => writes.push(IssueWrite::Close {
-                reason: String::from(self.reason()),
+                reason: String::from(self.reason),
                 was: observed.reason.clone(),
             }),
             (false, true) => writes.push(IssueWrite::Reopen {
@@ -347,6 +441,18 @@ impl Planned<'_> {
             }),
             _ => {}
         }
+        writes.extend(
+            self.board
+                .iter()
+                .filter(|(field, value)| {
+                    observed.board.get(*field) != Some(value)
+                })
+                .map(|(field, value)| IssueWrite::Board {
+                    field: field.clone(),
+                    from: observed.board.get(field).cloned(),
+                    to: value.clone(),
+                }),
+        );
         if let Some(title) = &self.title
             && *title != observed.title
         {
@@ -366,17 +472,16 @@ impl Planned<'_> {
         Ok(writes)
     }
 
-    fn reason(&self) -> &'static str {
-        let dropped = self.config.fields.iter().any(|mapping| {
-            mapping.name == STATUS
-                && matches!(&mapping.source, FieldSource::ManagedLabels { values }
-                    if values.iter().any(|(status, label)| {
-                        self.has(label)
-                            && self.flow.status(self.config.project, status).map(|declared| declared.role)
-                                == Some(Role::Dropped)
-                    }))
-        });
-        if dropped { "not_planned" } else { "completed" }
+    fn retyped(&self) -> Option<IssueWrite> {
+        let to = self.issue_type.as_ref()?;
+        let from = &self.observed.issue_type;
+        let held = from
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case(to));
+        (!held).then(|| IssueWrite::IssueType {
+            from: from.clone(),
+            to: to.clone(),
+        })
     }
 }
 

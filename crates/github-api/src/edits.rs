@@ -3,9 +3,9 @@ use home::issue::{IssueWrite, Lookup, NativeIssue, ReadFailure, SendFailure};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::de::IgnoredAny;
 
-use crate::Tracker;
 use crate::client::unsent;
 use crate::tracking::{Response, native};
+use crate::{Tracker, read_failure};
 
 #[derive(serde::Serialize)]
 struct Labels<'a> {
@@ -25,6 +25,10 @@ enum Patch<'a> {
         state: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         state_reason: Option<&'a str>,
+    },
+    Type {
+        #[serde(rename = "type")]
+        issue_type: &'a str,
     },
 }
 
@@ -47,7 +51,11 @@ impl Tracker {
                     found.url.as_str(),
                     found.number,
                 )?;
-                Ok(native(found, returned.state_reason))
+                let board = self.held_by(&found.node_id).await?.values;
+                Ok(NativeIssue {
+                    board,
+                    ..native(found, returned.state_reason, returned.issue_type)
+                })
             }
         }
     }
@@ -57,9 +65,11 @@ impl Tracker {
         issue: Lookup,
         write: IssueWrite,
     ) -> Result<(), SendFailure> {
-        let route = Address::of(&issue.id)
-            .map_err(SendFailure::Rejected)?
-            .route(&self.client.repository);
+        let address = Address::of(&issue.id).map_err(SendFailure::Rejected)?;
+        if let IssueWrite::Board { field, to, .. } = &write {
+            return self.set_on_board(&issue, field, to).await;
+        }
+        let route = address.route(&self.client.repository);
         let reader = &self.client.reader;
         let sent: Result<IgnoredAny, octocrab::Error> = match &write {
             IssueWrite::AddLabel(name) => {
@@ -96,7 +106,51 @@ impl Tracker {
                 };
                 reader.patch(route, Some(&state)).await
             }
+            IssueWrite::IssueType { to, .. } => {
+                let issue_type = self.issue_type(to).await?;
+                reader
+                    .patch(
+                        route,
+                        Some(&Patch::Type {
+                            issue_type: &issue_type,
+                        }),
+                    )
+                    .await
+            }
+            IssueWrite::Board { .. } => return Err(SendFailure::Invalid),
         };
         sent.map(drop).map_err(unsent)
+    }
+
+    pub(crate) async fn issue_type(
+        &self,
+        kind: &str,
+    ) -> Result<String, SendFailure> {
+        let types = self
+            .client
+            .issue_types()
+            .await
+            .map_err(|error| SendFailure::Rejected(read_failure(error)))?;
+        github::board::issue_type(kind, &types)
+            .map(String::from)
+            .ok_or(SendFailure::Invalid)
+    }
+
+    async fn set_on_board(
+        &self,
+        issue: &Lookup,
+        field: &str,
+        to: &str,
+    ) -> Result<(), SendFailure> {
+        let board = self
+            .board
+            .as_ref()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?;
+        let number = issue
+            .id
+            .tracked::<github::IssueNumber>()
+            .ok_or(SendFailure::Rejected(ReadFailure::InvalidConfiguration))?
+            .get();
+        board.set(number, field, to).await
     }
 }

@@ -280,3 +280,48 @@ fn the_canvased_issues_are_the_home_s_and_those_a_store_keeps_canvases_of()
     );
     Ok(())
 }
+
+#[test]
+fn a_move_the_tracker_made_is_checked_against_the_rules_like_any_other_move()
+-> Result<(), String> {
+    use crate::issue::{Entry, IssueState, LogEvent};
+    let home = crate::issue::storage::snapshot(inputs(Ok(FLOW)));
+    let moved = |by: &str| -> Result<Vec<String>, String> {
+        let mut observation = decode(home.flow()?, home.ids(), &task("active"))
+            .map_err(|problem| problem.to_string())?
+            .0;
+        if let IssueState::Valid { issue, .. } = &mut observation.state {
+            issue.log.push(Entry {
+                at: Some(String::from("2026-11-03T08:00:00Z")),
+                by: Some(String::from(by)),
+                event: LogEvent::Status {
+                    from: String::from("review"),
+                    to: String::from("active"),
+                },
+                text: String::from("moved"),
+            });
+        }
+        let read = home.with(observation.clone());
+        Ok(read
+            .observation(observation.project(), observation.id())
+            .map_or_default(|record| {
+                record
+                    .flow_findings
+                    .iter()
+                    .map(|finding| finding.message.clone())
+                    .collect()
+            }))
+    };
+    let starts = "Work starts once everything blocking it is built";
+    assert!(
+        moved("github")?
+            .iter()
+            .any(|message| message.starts_with(starts))
+    );
+    assert!(
+        !moved("laptop·cli")?
+            .iter()
+            .any(|message| message.starts_with(starts))
+    );
+    Ok(())
+}

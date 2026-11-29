@@ -10,12 +10,13 @@ use crate::inspect::inspect_project;
 
 const PROJECT: &str = "7w85je";
 const FLOW: &str = include_str!("../../../home/src/flow/test-flow.toml");
-const ISSUES: &str = "Bearer issues-fixture";
-const BOARDS: &str = "Bearer boards-fixture";
+pub(super) const ISSUES: &str = "Bearer issues-fixture";
+pub(super) const BOARDS: &str = "Bearer boards-fixture";
 const OPEN: &str = "/repos/owner/work/issues?state=open&per_page=100&page=1";
 const CREDENTIALS: &str = r#"
 ["host/work"]
 repository = "owner/work"
+write_issues = true
 ["host/work".source]
 kind = "fine_grained"
 token = "issues-fixture"
@@ -27,13 +28,13 @@ kind = "classic"
 token = "boards-fixture"
 "#;
 
-struct Home {
-    catalog: tempfile::TempDir,
-    data: tempfile::TempDir,
+pub(super) struct Home {
+    pub(super) catalog: tempfile::TempDir,
+    pub(super) data: tempfile::TempDir,
 }
 
 impl Home {
-    fn new(tracker: &str, statuses: &str) -> anyhow::Result<Self> {
+    pub(super) fn new(tracker: &str, statuses: &str) -> anyhow::Result<Self> {
         use std::os::unix::fs::PermissionsExt as _;
         let catalog = tempfile::tempdir()?;
         std::fs::write(
@@ -52,7 +53,7 @@ impl Home {
         Ok(Self { catalog, data })
     }
 
-    fn credentials(&self) -> HostCredentials {
+    pub(super) fn credentials(&self) -> HostCredentials {
         HostCredentials::with_fleet(self.data.path(), |_: &Path, _: &str| {
             Ok(project_runtime::transport::SharedCredential::Standalone)
         })
@@ -65,7 +66,7 @@ impl Home {
     }
 }
 
-fn graphql(reply: &Value) -> Exchange {
+pub(super) fn graphql(reply: &Value) -> Exchange {
     Exchange {
         path: "/graphql",
         method: "POST",
@@ -77,7 +78,7 @@ fn graphql(reply: &Value) -> Exchange {
     }
 }
 
-fn rest(path: &'static str, reply: &Value) -> Exchange {
+pub(super) fn rest(path: &'static str, reply: &Value) -> Exchange {
     Exchange {
         path,
         method: "GET",
@@ -89,7 +90,7 @@ fn rest(path: &'static str, reply: &Value) -> Exchange {
     }
 }
 
-fn repository() -> Value {
+pub(super) fn repository() -> Value {
     let mut owner = author();
     owner["login"] = json!("owner");
     owner["node_id"] = json!("U_owner");
@@ -104,6 +105,10 @@ fn view(options: &Value, workflows: &Value) -> Value {
     }}})
 }
 
+fn created_field() -> Value {
+    json!({"data":{"createProjectV2Field":{"projectV2Field":{"id":"PVTSSF_new"}}}})
+}
+
 fn open_issues() -> Value {
     json!([{"node_id":"I_one"},{"node_id":"PR_two","pull_request":{"url":"x"}},{"node_id":"I_three"}])
 }
@@ -112,7 +117,9 @@ fn added() -> Value {
     json!({"data":{"i0":{"item":{"id":"PVTI_1"}},"i1":{"item":{"id":"PVTI_3"}}}})
 }
 
-fn sent(bodies: &[hyper::body::Bytes]) -> anyhow::Result<Vec<Value>> {
+pub(super) fn sent(
+    bodies: &[hyper::body::Bytes],
+) -> anyhow::Result<Vec<Value>> {
     bodies
         .iter()
         .filter(|body| !body.is_empty())
@@ -148,6 +155,8 @@ async fn a_project_without_a_board_gets_one_named_after_its_title_with_its_statu
         graphql(&json!({"data":{"createProjectV2":{"projectV2":{"id":"PVT_new","url":"https://github.com/users/owner/projects/3"}}}})),
         graphql(&view(&fresh, &json!([{"name":"Item closed","enabled":true}]))),
         graphql(&json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_status"}}}})),
+        graphql(&created_field()),
+        graphql(&created_field()),
         rest(OPEN, &open_issues()),
         graphql(&added()),
     ])
@@ -174,9 +183,29 @@ async fn a_project_without_a_board_gets_one_named_after_its_title_with_its_statu
             option(None, "dropped", "GRAY", "dropped"),
         ]})
     );
+    let gray = |name: &str| option(None, name, "GRAY", "");
     assert_eq!(
         bodies[3]["variables"],
+        json!({"board":"PVT_new","name":"Stage","options":[
+            gray("intake"), gray("shape"), gray("spec"), gray("slice"),
+            gray("build"), gray("review"), gray("land"),
+        ]})
+    );
+    assert_eq!(
+        bodies[4]["variables"],
+        json!({"board":"PVT_new","name":"Priority","options":[
+            gray("low"), gray("normal"), gray("high"), gray("urgent"),
+        ]})
+    );
+    assert_eq!(
+        bodies[5]["variables"],
         json!({"board":"PVT_new","c0":"I_one","c1":"I_three"})
+    );
+    assert!(
+        said.contains(
+            "Stage options: intake, shape, spec, slice, build, review, land"
+        ),
+        "{said}"
     );
     assert!(home.home_file()?.contains(&format!(
         "[projects.{PROJECT}.backends.tracker]\nboard = \"PVT_new\"\n"
@@ -204,6 +233,8 @@ async fn after_a_status_is_added_the_sync_adds_its_option_and_sends_every_existi
     let (url, served) = exchanges(vec![
         graphql(&view(&existing, &json!([]))),
         graphql(&json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_status"}}}})),
+        graphql(&created_field()),
+        graphql(&created_field()),
         rest(OPEN, &json!([])),
     ])
     .await?;
@@ -258,6 +289,8 @@ async fn a_project_whose_tracker_names_a_board_gets_no_new_board_and_keeps_its_o
             {"name":"Item reopened","enabled":true}
         ]))),
         graphql(&json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_status"}}}})),
+        graphql(&created_field()),
+        graphql(&created_field()),
         rest(OPEN, &json!([])),
     ])
     .await?;
@@ -297,6 +330,9 @@ async fn a_board_whose_item_reopened_workflow_is_off_makes_access_name_it_and_th
                 {"name":"Item closed","enabled":true}
             ]),
         )),
+        super::fields::issue_types(&[
+            "Task", "Spec", "Decision", "Review", "Bug",
+        ]),
     ])
     .await?;
     let (report, code) =
@@ -306,7 +342,7 @@ async fn a_board_whose_item_reopened_workflow_is_off_makes_access_name_it_and_th
     served.await??;
     assert_eq!(
         report,
-        "issues: accessible\nboard: accessible at https://github.com/users/owner/projects/3\nboard workflow Item reopened is off; turn it on at https://github.com/users/owner/projects/3/workflows\n"
+        "issues: accessible\nboard: accessible at https://github.com/users/owner/projects/3\nboard workflow Item reopened is off; turn it on at https://github.com/users/owner/projects/3/workflows\nissue types: one per kind\n"
     );
     assert_eq!(code, 0);
     Ok(())
@@ -324,6 +360,7 @@ async fn access_refuses_a_board_credential_bound_to_another_account()
     let (url, served) = exchanges(vec![
         rest("/repos/owner/work", &repository()),
         rest("/repos/owner/work/issues?per_page=1", &json!([])),
+        super::fields::issue_types(&["Task"]),
     ])
     .await?;
     let (report, code) =
@@ -331,7 +368,10 @@ async fn access_refuses_a_board_credential_bound_to_another_account()
             .await
             .map_err(anyhow::Error::msg)?;
     served.await??;
-    assert_eq!(report, "issues: accessible\nboard: permission denied\n");
+    assert_eq!(
+        report,
+        "issues: accessible\nboard: permission denied\nissue types: no type is named after the kinds spec, decision, review, bug; add them in the account's settings under Issue types\n"
+    );
     assert_eq!(code, 1);
     Ok(())
 }

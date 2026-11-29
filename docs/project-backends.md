@@ -233,6 +233,46 @@ adds the repository's open issues to the board, since GitHub's auto-add
 workflow skips issues that already exist. Run it again after changing the
 project's statuses in `home.toml`.
 
+A project whose tracker names a board keeps each issue's status in the
+board's Status field, read and written with the board credential.
+`home issue move` to a status closes or reopens the issue first, as the
+status's role says: terminal closes it as completed, dropped as not
+planned, and any other role leaves it open. Then it sets the issue's
+Status, adding the issue to the board when it isn't an item yet. An issue
+with no Status on the board reads as the status its open or closed state
+gives. When the Status isn't where the issue's log last moved it, GitHub
+moved it, for instance through Item closed or Item reopened. Reading the
+issue then ends its log with that move, signed `github`, and checks the
+move against the flow's rules like any other move. The line isn't stored:
+the next `home` move logs its own line, starting from the Status GitHub
+set. A project with no board keeps its status in a `work/status/` label
+until the label migration moves it onto its board. A status label left on
+an issue of a project with a board reads as a warning, and the next status
+move removes it.
+
+`home project board` also brings two more single-select fields in line,
+Stage with the flow's stages and Priority with the values of its `priority` field, each in
+order. It creates a field that is missing, keeps the id, colour and
+description of an option whose name matches, and names every option it
+removed.
+
+On a project with a board, an issue's kind is its native issue type, and its
+stage and priority are its values in the board's Stage and Priority fields.
+Conductor matches a kind to the issue type of the same name, ignoring case,
+and adds no `work/kind/`, `work/stage/` or `work/priority/` label. It reads
+the repository's types through the GraphQL `repository.issueTypes`
+connection with the repository's own credential, since GitHub refuses
+`user.issueTypes` to it. `home issue new` opens the issue with its type
+through the REST `type` parameter, then sets its Stage and Priority with
+the board credential, adding it to the board first. A move or a set
+changes the issue type through the REST `type` parameter, and sets a field
+as a status move sets the Status. A project without a board keeps the
+labels until the label migration.
+
+An account's issue types are Task, Bug and Feature until its owner adds
+more under Settings, Issue types. `home project access` names each kind that
+no issue type matches.
+
 The API can't turn a board's workflows on. `home project access` names
 each of Auto-add to project and Item reopened that is off, with the
 board's URL; turn them on there under Workflows, and point Item reopened at

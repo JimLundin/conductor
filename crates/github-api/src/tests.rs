@@ -81,10 +81,12 @@ mod board;
 mod canvases;
 mod comments;
 mod edits;
+mod fields;
 #[cfg(unix)]
 mod fleet;
 mod opening;
 mod relations;
+mod statuses;
 mod tracking;
 
 type Reply = (u16, &'static str);

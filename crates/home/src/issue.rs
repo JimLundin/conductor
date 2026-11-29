@@ -80,11 +80,13 @@ fn change_message(id: &IssueId, change: &IssueChange) -> String {
     }
 }
 
+const SIGNATURE: char = '·';
+
 #[must_use]
 fn signer(host: &str, client: &str) -> String {
     let word =
         |name: &str| name.split_whitespace().collect::<Vec<_>>().join("-");
-    format!("{}·{}", word(host), word(client))
+    format!("{}{SIGNATURE}{}", word(host), word(client))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

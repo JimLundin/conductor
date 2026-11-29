@@ -42,6 +42,15 @@ pub struct Configuration {
     pub namespace: String,
     pub defaults: Defaults,
     pub fields: Vec<FieldMapping>,
+    pub board: bool,
+}
+
+impl Configuration {
+    #[must_use]
+    pub const fn on_board(mut self, board: bool) -> Self {
+        self.board = board;
+        self
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -98,7 +107,8 @@ pub fn selected<'a>(
         .filter(|selection| selection.adapter == crate::ADAPTER)
         .map(|selection| {
             let flow = configuration.flow()?;
-            let mapping = load(&selection.options, flow, project.id)?;
+            let mapping = load(&selection.options, flow, project.id)?
+                .on_board(selection.board.is_some());
             Ok::<_, String>(TrackerMapping {
                 selection,
                 flow,
