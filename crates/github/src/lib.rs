@@ -16,6 +16,8 @@ pub mod log;
 
 pub mod mapping;
 
+pub mod migration;
+
 mod number;
 
 pub use number::{ISSUER, IssueNumber};
