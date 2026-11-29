@@ -417,6 +417,36 @@ pub fn board_requested(args: &[String]) -> Option<(&str, Option<&str>)> {
     with_host_data(args, "board")
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Migration<'a> {
+    pub project: &'a str,
+    pub data: Option<&'a str>,
+    pub dry_run: bool,
+}
+
+#[must_use]
+pub fn migration_requested(args: &[String]) -> Option<Migration<'_>> {
+    let [group, command, project, extra @ ..] = args else {
+        return None;
+    };
+    if group != "project" || command != "migrate-labels" {
+        return None;
+    }
+    let dry_run = extra.iter().any(|word| word == "--dry-run");
+    let rest: Vec<&String> =
+        extra.iter().filter(|word| *word != "--dry-run").collect();
+    let data = match rest.as_slice() {
+        [] => None,
+        [dir] if !dir.starts_with("--") => Some(dir.as_str()),
+        _ => return None,
+    };
+    Some(Migration {
+        project,
+        data,
+        dry_run,
+    })
+}
+
 fn with_host_data<'a>(
     args: &'a [String],
     wanted: &str,

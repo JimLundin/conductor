@@ -7,6 +7,7 @@ mod credential;
 mod edits;
 mod inspect;
 mod milestones;
+mod migration;
 mod opening;
 mod relations;
 
@@ -17,6 +18,7 @@ pub use client::Client;
 pub use credential::{FleetResolver, HostCredentials};
 pub use inspect::{access, project_access, project_access_with_fleet};
 pub use milestones::Milestones;
+pub use migration::migrate_labels;
 
 #[cfg(test)]
 mod tests;

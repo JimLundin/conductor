@@ -31,6 +31,11 @@ pub const USAGE: &str = "usage: home <command>, from anywhere in the home
       writes the board's id to home.toml, brings the board's Status
       options in line with the project's statuses, and adds the
       repository's open issues to the board.
+  home project migrate-labels <project> [host-data-dir] [--dry-run]
+      Moves a board project's work/ labels onto its board's Status, Stage
+      and Priority fields and its issues' types, removes them from each
+      issue, then deletes the label definitions no issue carries. Prints
+      what it did per issue; --dry-run writes nothing and prints the plan.
   home project capabilities <project>
       Validates backend configuration and shows available project operations.
   home project operation-status <handle> [--data-dir <dir>]

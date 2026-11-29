@@ -190,3 +190,45 @@ fn project_board_takes_a_project_and_an_optional_host_data_dir() {
         None
     );
 }
+
+#[test]
+fn project_migrate_labels_takes_a_project_an_optional_host_data_dir_and_dry_run()
+ {
+    let args = |words: &[&str]| -> Vec<String> {
+        words.iter().copied().map(String::from).collect()
+    };
+    let migration = |data, dry_run| {
+        Some(super::Migration {
+            project: "sample",
+            data,
+            dry_run,
+        })
+    };
+    assert_eq!(
+        super::migration_requested(&args(&[
+            "project",
+            "migrate-labels",
+            "sample"
+        ])),
+        migration(None, false)
+    );
+    assert_eq!(
+        super::migration_requested(&args(&[
+            "project",
+            "migrate-labels",
+            "sample",
+            "--dry-run",
+            "data"
+        ])),
+        migration(Some("data"), true)
+    );
+    assert_eq!(
+        super::migration_requested(&args(&[
+            "project",
+            "migrate-labels",
+            "sample",
+            "--force"
+        ])),
+        None
+    );
+}

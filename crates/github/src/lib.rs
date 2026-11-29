@@ -17,6 +17,7 @@ pub mod log;
 pub mod mapping;
 
 pub mod milestone;
+pub mod migration;
 
 mod number;
 

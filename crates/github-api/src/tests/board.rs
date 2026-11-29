@@ -100,7 +100,7 @@ pub(super) fn repository() -> Value {
 fn view(options: &Value, workflows: &Value) -> Value {
     json!({"data":{"node":{
         "url":"https://github.com/users/owner/projects/3",
-        "field":{"id":"PVTSSF_status","options":options},
+        "fields":{"nodes":[{"id":"PVTSSF_status","name":"Status","options":options}]},
         "workflows":{"nodes":workflows}
     }}})
 }

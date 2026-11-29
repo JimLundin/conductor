@@ -19,9 +19,9 @@ mod items;
 pub use github::board::Held;
 pub use items::Items;
 
-const ADDED_PER_REQUEST: usize = 50;
+const ADDED_PER_REQUEST: usize = 10;
 
-const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { url field(name: \"Status\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } stage: field(name: \"Stage\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } priority: field(name: \"Priority\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } workflows(first: 50) { nodes { name enabled } } } } }";
+const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { url fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name color description } } } } workflows(first: 50) { nodes { name enabled } } } } }";
 
 const CREATE: &str = "mutation($owner: ID!, $repository: ID!, $title: String!) { createProjectV2(input: {ownerId: $owner, repositoryId: $repository, title: $title}) { projectV2 { id url } } }";
 
@@ -63,10 +63,29 @@ struct Viewed {
 #[derive(Deserialize)]
 struct Board {
     url: String,
-    field: Option<StatusField>,
-    stage: Option<StatusField>,
-    priority: Option<StatusField>,
+    fields: Nodes<Field>,
     workflows: Nodes<Workflow>,
+}
+
+#[derive(Deserialize)]
+struct Field {
+    name: Option<String>,
+    id: Option<String>,
+    options: Option<Vec<StatusOption>>,
+}
+
+impl Board {
+    fn single_select(&self, name: &str) -> Option<StatusField> {
+        let field = self
+            .fields
+            .nodes
+            .iter()
+            .find(|field| field.name.as_deref() == Some(name))?;
+        Some(StatusField {
+            id: field.id.clone()?,
+            options: field.options.clone()?,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -140,10 +159,10 @@ impl Client {
             self.graphql(VIEW, BTreeMap::from([("board", id)])).await?;
         let board = viewed.node.ok_or(AccessError::RepositoryUnavailable)?;
         Ok(View {
+            status: board.single_select("Status"),
+            stage: board.single_select("Stage"),
+            priority: board.single_select("Priority"),
             url: board.url,
-            status: board.field,
-            stage: board.stage,
-            priority: board.priority,
             workflows: board.workflows.nodes,
         })
     }
