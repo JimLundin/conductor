@@ -25,6 +25,12 @@ pub struct Tally {
     pub closed: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Membership<'a> {
+    pub project: ProjectId,
+    pub title: &'a str,
+}
+
 #[must_use]
 pub fn own(issue: &Issue) -> Option<&str> {
     issue
@@ -49,16 +55,17 @@ pub fn of<'a>(
     flow: &Flow,
     issues: &'a [Issue],
     issue: &'a Issue,
-) -> Option<&'a str> {
-    followed(flow, issue).map_or_else(
-        || own(issue),
-        |key| {
-            issues
-                .iter()
-                .find(|held| held.project == key.project && held.id == key.id)
-                .and_then(own)
-        },
-    )
+) -> Option<Membership<'a>> {
+    let holder = match followed(flow, issue) {
+        Some(key) => issues
+            .iter()
+            .find(|held| held.project == key.project && held.id == key.id)?,
+        None => issue,
+    };
+    own(holder).map(|title| Membership {
+        project: holder.project,
+        title,
+    })
 }
 
 pub fn members<'a>(
@@ -68,7 +75,7 @@ pub fn members<'a>(
     title: &'a str,
 ) -> impl Iterator<Item = &'a Issue> {
     issues.iter().filter(move |issue| {
-        issue.project == project && of(flow, issues, issue) == Some(title)
+        of(flow, issues, issue) == Some(Membership { project, title })
     })
 }
 
@@ -84,9 +91,12 @@ pub fn tallied(
     project: ProjectId,
 ) -> BTreeMap<String, Tally> {
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
-    for issue in issues.iter().filter(|issue| issue.project == project) {
-        if let Some(title) = of(flow, issues, issue) {
-            let tally = tallies.entry(String::from(title)).or_default();
+    for issue in issues {
+        if let Some(membership) = of(flow, issues, issue)
+            .filter(|membership| membership.project == project)
+        {
+            let tally =
+                tallies.entry(String::from(membership.title)).or_default();
             if closes(flow, issue) {
                 tally.closed += 1;
             } else {
