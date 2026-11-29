@@ -528,6 +528,23 @@ impl Trackers {
         }
     }
 
+    fn milestone_store_mut(
+        &mut self,
+        project: ProjectId,
+    ) -> Result<&mut (dyn MilestoneStore + Send + Sync), String> {
+        match self
+            .selected
+            .get_mut(&project)
+            .ok_or_else(|| format!("no project {project} in the home"))?
+        {
+            Selected::Markdown => Ok(self.markdown.as_mut()),
+            Selected::Configured(configured) => {
+                Ok(configured.milestones.as_mut())
+            }
+            Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
     pub async fn milestones(
         &self,
         project: ProjectId,
@@ -539,22 +556,22 @@ impl Trackers {
     }
 
     pub async fn open_milestone(
-        &self,
+        &mut self,
         project: ProjectId,
         milestone: &Milestone,
     ) -> Result<Record, String> {
-        self.milestone_store(project)?
+        self.milestone_store_mut(project)?
             .open(project, milestone)
             .await
             .map_err(|error| error.to_string())
     }
 
     pub async fn save_milestone(
-        &self,
+        &mut self,
         project: ProjectId,
         record: &Record,
     ) -> Result<Wrote, String> {
-        self.milestone_store(project)?
+        self.milestone_store_mut(project)?
             .save(project, record)
             .await
             .map_err(|error| error.to_string())
@@ -566,9 +583,10 @@ impl Trackers {
         project: ProjectId,
         key: &str,
     ) -> Vec<String> {
-        self.milestone_store(project)
-            .map(|store| store.touches_milestone(project, key))
-            .unwrap_or_default()
+        self.milestone_store(project).map_or_else(
+            |_| Vec::new(),
+            |store| store.touches_milestone(project, key),
+        )
     }
 }
 

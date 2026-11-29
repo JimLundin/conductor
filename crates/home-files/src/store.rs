@@ -315,7 +315,7 @@ impl MilestoneStore for FolderStore {
     }
 
     fn open<'a>(
-        &'a self,
+        &'a mut self,
         project: ProjectId,
         milestone: &'a Milestone,
     ) -> Opening<'a> {
@@ -330,7 +330,7 @@ impl MilestoneStore for FolderStore {
     }
 
     fn save<'a>(
-        &'a self,
+        &'a mut self,
         project: ProjectId,
         record: &'a Record,
     ) -> Keeping<'a> {
@@ -350,9 +350,9 @@ impl MilestoneStore for FolderStore {
     }
 }
 
-fn failed(reason: impl ToString) -> StoreError {
+fn failed(reason: impl Into<String>) -> StoreError {
     StoreError::Unavailable {
-        reason: reason.to_string(),
+        reason: reason.into(),
     }
 }
 
@@ -583,7 +583,7 @@ mod tests {
     async fn an_opened_milestone_gets_a_fresh_slug_that_names_its_file()
     -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("milestone-open");
-        let store = FolderStore::new(scratch.0.clone());
+        let mut store = FolderStore::new(scratch.0.clone());
         let project = ProjectId::parse("a1b2c3").ok_or("project")?;
         let beta = Milestone {
             title: String::from("Beta"),

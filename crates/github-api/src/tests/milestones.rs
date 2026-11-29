@@ -469,7 +469,7 @@ async fn milestone_close_closes_the_native_milestone() -> anyhow::Result<()> {
         patch("/repos/owner/work/milestones/3", &milestone(3, "closed")),
     ])
     .await?;
-    let tracked = Tracked::new(&base)?;
+    let mut tracked = Tracked::new(&base)?;
     let project = tracked.project;
     let records: Vec<Record> = tracked
         .milestones
@@ -505,7 +505,7 @@ async fn milestone_new_opens_a_native_milestone() -> anyhow::Result<()> {
         ..rest("/repos/owner/work/milestones", &milestone(4, "4. Beta"))
     }])
     .await?;
-    let tracked = Tracked::new(&base)?;
+    let mut tracked = Tracked::new(&base)?;
     let project = tracked.project;
     let opened = home::milestone::opened(
         "work",

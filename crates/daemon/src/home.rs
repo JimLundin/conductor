@@ -1873,7 +1873,7 @@ mod tests {
             state,
             description: String::new(),
         };
-        let store = Memory::default();
+        let mut store = Memory::default();
         store
             .open(project, &milestone("Beta", None, State::Open))
             .await?;

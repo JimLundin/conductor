@@ -571,7 +571,7 @@ async fn a_fresh_read_of_a_tracked_issue_refreshes_its_canvases_and_an_offline_l
 async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_holds_none()
 -> Result<(), String> {
     let scratch = Scratch::new("milestones")?;
-    let trackers =
+    let mut trackers =
         followed(Box::new(FolderStore::new(scratch.0.clone())), |_, _, _| {
             Ok(Connection {
                 canvases: Box::new(Memory::default()),

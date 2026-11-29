@@ -134,7 +134,11 @@ impl MilestoneStore for Milestones {
         })
     }
 
-    fn open<'a>(&'a self, _: ProjectId, opened: &'a Milestone) -> Opening<'a> {
+    fn open<'a>(
+        &'a mut self,
+        _: ProjectId,
+        opened: &'a Milestone,
+    ) -> Opening<'a> {
         Box::pin(async move {
             let client = self.client()?;
             let writer = writer(&client)?;
@@ -150,7 +154,7 @@ impl MilestoneStore for Milestones {
         })
     }
 
-    fn save<'a>(&'a self, _: ProjectId, record: &'a Record) -> Keeping<'a> {
+    fn save<'a>(&'a mut self, _: ProjectId, record: &'a Record) -> Keeping<'a> {
         Box::pin(async move {
             let client = self.client()?;
             let writer = writer(&client)?;

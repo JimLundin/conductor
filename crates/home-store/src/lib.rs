@@ -63,13 +63,13 @@ pub trait MilestoneStore {
     fn milestones(&self, project: ProjectId) -> Reading<'_>;
 
     fn open<'a>(
-        &'a self,
+        &'a mut self,
         project: ProjectId,
         milestone: &'a Milestone,
     ) -> Opening<'a>;
 
     fn save<'a>(
-        &'a self,
+        &'a mut self,
         project: ProjectId,
         record: &'a Record,
     ) -> Keeping<'a>;
