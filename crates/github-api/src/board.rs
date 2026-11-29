@@ -3,7 +3,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use github::access::{AccessError, Repository};
-use github::board::{SetUp, StatusField, StatusOption, View, Workflow};
+use github::board::{
+    FieldPlan, FieldWrite, SetUp, StatusField, StatusOption, View, Workflow,
+};
 use home::backend::Selection;
 use home::layout::{HOME_FILE, Layout};
 use serde::de::{DeserializeOwned, IgnoredAny};
@@ -14,9 +16,19 @@ use crate::{Client, FleetResolver, HostCredentials};
 
 const ADDED_PER_REQUEST: usize = 50;
 
-const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { url field(name: \"Status\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } workflows(first: 50) { nodes { name enabled } } } } }";
+const VIEW: &str = "query($board: ID!) { node(id: $board) { ... on ProjectV2 { url field(name: \"Status\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } stage: field(name: \"Stage\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } priority: field(name: \"Priority\") { ... on ProjectV2SingleSelectField { id options { id name color description } } } workflows(first: 50) { nodes { name enabled } } } } }";
 
 const CREATE: &str = "mutation($owner: ID!, $repository: ID!, $title: String!) { createProjectV2(input: {ownerId: $owner, repositoryId: $repository, title: $title}) { projectV2 { id url } } }";
+
+const FIELD: &str = "mutation($board: ID!, $name: String!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) { createProjectV2Field(input: {projectId: $board, dataType: SINGLE_SELECT, name: $name, singleSelectOptions: $options}) { projectV2Field { ... on ProjectV2SingleSelectField { id } } } }";
+
+const VALUES: &str = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { id projectItems(first: 20) { nodes { project { id } fieldValues(first: 50) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }";
+
+const ADD_FOR: &str = "mutation($board: ID!, $content: ID!, $field: String!) { addProjectV2ItemById(input: {projectId: $board, contentId: $content}) { item { id project { field(name: $field) { ... on ProjectV2SingleSelectField { id options { id name color description } } } } } } }";
+
+const SET: &str = "mutation($board: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: {projectId: $board, itemId: $item, fieldId: $field, value: {singleSelectOptionId: $option}}) { projectV2Item { id } } }";
+
+const TYPES: &str = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { issueTypes(first: 25) { nodes { name } } } }";
 
 const OPTIONS: &str = "mutation($field: ID!, $options: [ProjectV2SingleSelectFieldOptionInput!]!) { updateProjectV2Field(input: {fieldId: $field, singleSelectOptions: $options}) { projectV2Field { ... on ProjectV2SingleSelectField { id } } } }";
 
@@ -53,7 +65,85 @@ struct Viewed {
 struct Board {
     url: String,
     field: Option<StatusField>,
+    stage: Option<StatusField>,
+    priority: Option<StatusField>,
     workflows: Nodes<Workflow>,
+}
+
+#[derive(Deserialize)]
+struct Valued {
+    nodes: Vec<Option<ValuedIssue>>,
+}
+
+#[derive(Deserialize)]
+struct ValuedIssue {
+    id: String,
+    #[serde(rename = "projectItems")]
+    items: Nodes<Item>,
+}
+
+#[derive(Deserialize)]
+struct Item {
+    project: Identified,
+    #[serde(rename = "fieldValues")]
+    values: Nodes<Valuation>,
+}
+
+#[derive(Deserialize)]
+struct Identified {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct Valuation {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    field: Option<Named>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Added {
+    #[serde(rename = "addProjectV2ItemById")]
+    add: AddedItem,
+}
+
+#[derive(Deserialize)]
+struct AddedItem {
+    item: BoardItem,
+}
+
+#[derive(Deserialize)]
+struct BoardItem {
+    id: String,
+    project: ItemProject,
+}
+
+#[derive(Deserialize)]
+struct ItemProject {
+    field: Option<StatusField>,
+}
+
+#[derive(Deserialize)]
+struct Typed {
+    repository: Option<Types>,
+}
+
+#[derive(Deserialize)]
+struct Types {
+    #[serde(rename = "issueTypes")]
+    types: Nodes<TypeName>,
+}
+
+#[derive(Deserialize)]
+struct TypeName {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -88,7 +178,7 @@ struct OpenPage {
 }
 
 impl Client {
-    async fn graphql<V: Serialize + Sync, T: DeserializeOwned>(
+    pub(crate) async fn graphql<V: Serialize + Sync, T: DeserializeOwned>(
         &self,
         query: &str,
         variables: V,
@@ -113,6 +203,8 @@ impl Client {
         Ok(View {
             url: board.url,
             status: board.field,
+            stage: board.stage,
+            priority: board.priority,
             workflows: board.workflows.nodes,
         })
     }
@@ -149,6 +241,116 @@ impl Client {
         self.graphql::<_, IgnoredAny>(OPTIONS, Variables { field, options })
             .await
             .map(drop)
+    }
+
+    async fn create_field(
+        &self,
+        board: &str,
+        name: &str,
+        options: &[StatusOption],
+    ) -> Result<(), AccessError> {
+        #[derive(Serialize)]
+        struct Variables<'a> {
+            board: &'a str,
+            name: &'a str,
+            options: &'a [StatusOption],
+        }
+        self.graphql::<_, IgnoredAny>(
+            FIELD,
+            Variables {
+                board,
+                name,
+                options,
+            },
+        )
+        .await
+        .map(drop)
+    }
+
+    pub(crate) async fn board_values(
+        &self,
+        board: &str,
+        ids: &[&str],
+    ) -> Result<BTreeMap<String, BTreeMap<String, String>>, AccessError> {
+        let reply: Valued =
+            self.graphql(VALUES, BTreeMap::from([("ids", ids)])).await?;
+        Ok(reply
+            .nodes
+            .into_iter()
+            .flatten()
+            .map(|issue| {
+                let values = issue
+                    .items
+                    .nodes
+                    .into_iter()
+                    .filter(|item| item.project.id == board)
+                    .flat_map(|item| item.values.nodes)
+                    .filter_map(|value| Some((value.field?.name?, value.name?)))
+                    .collect();
+                (issue.id, values)
+            })
+            .collect())
+    }
+
+    pub(crate) async fn set_board_field(
+        &self,
+        board: &str,
+        content: &str,
+        field: &str,
+        to: &str,
+    ) -> Result<(), AccessError> {
+        let added: Added = self
+            .graphql(
+                ADD_FOR,
+                BTreeMap::from([
+                    ("board", board),
+                    ("content", content),
+                    ("field", field),
+                ]),
+            )
+            .await?;
+        let item = added.add.item;
+        let Some((field, option)) = item.project.field.and_then(|field| {
+            let option = field
+                .options
+                .into_iter()
+                .find(|option| option.name == to)
+                .and_then(|option| option.id)?;
+            Some((field.id, option))
+        }) else {
+            return Err(AccessError::InvalidConfiguration);
+        };
+        self.graphql::<_, IgnoredAny>(
+            SET,
+            BTreeMap::from([
+                ("board", board),
+                ("item", item.id.as_str()),
+                ("field", field.as_str()),
+                ("option", option.as_str()),
+            ]),
+        )
+        .await
+        .map(drop)
+    }
+
+    pub(crate) async fn issue_types(&self) -> Result<Vec<String>, AccessError> {
+        let reply: Typed = self
+            .graphql(
+                TYPES,
+                BTreeMap::from([
+                    ("owner", self.repository.owner()),
+                    ("name", self.repository.name()),
+                ]),
+            )
+            .await?;
+        let types =
+            reply.repository.ok_or(AccessError::RepositoryUnavailable)?;
+        Ok(types
+            .types
+            .nodes
+            .into_iter()
+            .map(|named| named.name)
+            .collect())
     }
 
     async fn add_items(
@@ -282,6 +484,8 @@ pub async fn set_up(
             .await
             .map_err(failed("status options"))?;
     }
+    let fields = github::board::field_plans(tracker.flow, &view);
+    sync_fields(&boards, board, &fields).await?;
     let open = issues.open_issues().await.map_err(failed("open issues"))?;
     boards
         .add_items(board, &open)
@@ -291,9 +495,32 @@ pub async fn set_up(
         created: created.as_deref(),
         view: &view,
         sync: &sync,
+        fields: &fields,
         added: open.len(),
     });
     Ok((report, 0))
+}
+
+async fn sync_fields(
+    boards: &Client,
+    board: &str,
+    plans: &[FieldPlan],
+) -> Result<(), String> {
+    for plan in plans {
+        match &plan.write {
+            FieldWrite::Create => {
+                boards
+                    .create_field(board, plan.name, &plan.sync.options)
+                    .await
+            }
+            FieldWrite::Update(field) => {
+                boards.set_status_options(field, &plan.sync.options).await
+            }
+            FieldWrite::Keep => Ok(()),
+        }
+        .map_err(failed("board fields"))?;
+    }
+    Ok(())
 }
 
 async fn create(

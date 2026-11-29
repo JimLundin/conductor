@@ -7,6 +7,7 @@ use home::operations::{Handle, Refusal};
 use project_runtime::operations::{Error, Operations};
 use project_runtime::{IssueEdit, Registration, Registry, WriteError};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 const ISSUE: &str = "/repos/owner/work/issues/146";
@@ -36,6 +37,8 @@ fn native(labels: &[&str], body: &str) -> NativeIssue {
         labels: labels.iter().copied().map(String::from).collect(),
         open: true,
         reason: None,
+        issue_type: None,
+        board: BTreeMap::new(),
     }
 }
 

@@ -14,7 +14,7 @@ use redb::{Database, ReadableDatabase, TableDefinition};
 
 const OWNER: TableDefinition<(), [u8; 32]> = TableDefinition::new("owner/1");
 const RECORDS: TableDefinition<u128, &[u8]> =
-    TableDefinition::new("operations/4");
+    TableDefinition::new("operations/5");
 const FILE: &str = "project-operations.redb";
 const IDENTITY: &str = "home-identity";
 

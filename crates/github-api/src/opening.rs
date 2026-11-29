@@ -10,8 +10,11 @@ use crate::tracking::{ReturnedIssue, native};
 impl Tracker {
     pub(crate) async fn open(
         &self,
-        create: IssueCreate,
+        mut create: IssueCreate,
     ) -> Result<IssueId, SendFailure> {
+        if let Some(kind) = &create.issue_type {
+            create.issue_type = Some(self.issue_type(kind).await?);
+        }
         let route = self.client.repository.issues_route();
         let sent: ReturnedIssue = self
             .client
@@ -64,7 +67,11 @@ impl Tracker {
             .map(|returned| {
                 Ok(Opened {
                     id: self.identified(&returned)?,
-                    native: native(returned.issue, returned.state_reason),
+                    native: native(
+                        returned.issue,
+                        returned.state_reason,
+                        returned.issue_type,
+                    ),
                 })
             })
             .collect()

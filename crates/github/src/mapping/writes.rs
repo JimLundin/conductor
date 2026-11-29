@@ -1,6 +1,7 @@
+use crate::board;
 use crate::configuration::{Configuration, FieldSource};
 use alloc::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
     vec::Vec,
@@ -15,6 +16,8 @@ use home::issue::{
 
 const FOOTER: &str = "project-data";
 
+const PRIORITY: &str = "priority";
+
 struct Planned<'a> {
     flow: &'a Flow,
     config: &'a Configuration,
@@ -24,6 +27,7 @@ struct Planned<'a> {
     title: Option<String>,
     human: Option<Body>,
     footer: Option<toml::Table>,
+    native: Vec<(String, String)>,
 }
 
 pub fn writes(
@@ -41,6 +45,7 @@ pub fn writes(
         title: None,
         human: None,
         footer: None,
+        native: Vec::new(),
     };
     for mutation in mutations {
         planned.apply(mutation)?;
@@ -54,13 +59,42 @@ pub fn opening(
     change: &Change,
     operation: &str,
 ) -> Result<IssueCreate, String> {
+    opened(flow, config, change, operation).map(|(create, _)| create)
+}
+
+pub fn settling(
+    flow: &Flow,
+    config: &Configuration,
+    change: &Change,
+) -> Result<Vec<IssueWrite>, String> {
+    let (_, native) = opened(flow, config, change, "")?;
+    Ok(native
+        .into_iter()
+        .filter_map(|(field, to)| {
+            board::field_of(&field).map(|name| IssueWrite::Board {
+                field: String::from(name),
+                from: None,
+                to,
+            })
+        })
+        .collect())
+}
+
+fn opened(
+    flow: &Flow,
+    config: &Configuration,
+    change: &Change,
+    operation: &str,
+) -> Result<(IssueCreate, Vec<(String, String)>), String> {
     let (issue, body) = change.observation.editable()?;
     let blank = NativeIssue {
         title: String::new(),
+        issue_type: None,
         body: String::new(),
         labels: Vec::new(),
         open: true,
         reason: None,
+        board: BTreeMap::new(),
     };
     let mut planned = Planned {
         flow,
@@ -71,6 +105,7 @@ pub fn opening(
         title: None,
         human: Some(Body::of(&body.body_text())),
         footer: None,
+        native: Vec::new(),
     };
     planned.label(KIND, &issue.kind)?;
     if issue.status != config.defaults.open {
@@ -86,15 +121,30 @@ pub fn opening(
             other => planned.apply(other)?,
         }
     }
+    if config.board
+        && let Some(Datum::Text(priority)) = issue.fields.get(PRIORITY)
+        && !planned.native.iter().any(|(field, _)| field == PRIORITY)
+    {
+        planned.label(PRIORITY, priority)?;
+    }
     planned.footer()?.insert(
         String::from("operation"),
         toml::Value::String(String::from(operation)),
     );
-    Ok(IssueCreate {
-        title: issue.title.clone(),
-        body: planned.written_body()?.unwrap_or_default(),
-        labels: planned.labels,
-    })
+    let issue_type = planned
+        .native
+        .iter()
+        .find(|(field, _)| field == KIND)
+        .map(|(_, kind)| kind.clone());
+    Ok((
+        IssueCreate {
+            title: issue.title.clone(),
+            body: planned.written_body()?.unwrap_or_default(),
+            labels: planned.labels,
+            issue_type,
+        },
+        planned.native,
+    ))
 }
 
 impl Planned<'_> {
@@ -184,6 +234,17 @@ impl Planned<'_> {
         let wanted = values
             .get(value)
             .ok_or_else(|| format!("no GitHub label maps {field} {value:?}"))?;
+        if self.config.board
+            && (field == KIND || board::field_of(field).is_some())
+        {
+            let mapped: Vec<String> =
+                values.values().map(|label| label.to_lowercase()).collect();
+            self.labels
+                .retain(|label| !mapped.contains(&label.to_lowercase()));
+            self.native.retain(|(held, _)| held != field);
+            self.native.push((String::from(field), String::from(value)));
+            return Ok(());
+        }
         let others: Vec<String> = values
             .values()
             .filter(|label| *label != wanted)
@@ -337,6 +398,7 @@ impl Planned<'_> {
                 .cloned()
                 .map(IssueWrite::RemoveLabel),
         );
+        writes.extend(self.native_writes());
         match (observed.open, self.open) {
             (true, false) => writes.push(IssueWrite::Close {
                 reason: String::from(self.reason()),
@@ -364,6 +426,29 @@ impl Planned<'_> {
             });
         }
         Ok(writes)
+    }
+
+    fn native_writes(&self) -> impl Iterator<Item = IssueWrite> + '_ {
+        let observed = self.observed;
+        self.native.iter().filter_map(move |(field, to)| {
+            if field == KIND {
+                let held = observed
+                    .issue_type
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(to));
+                return (!held).then(|| IssueWrite::IssueType {
+                    from: observed.issue_type.clone(),
+                    to: to.clone(),
+                });
+            }
+            let name = board::field_of(field)?;
+            let from = observed.board.get(name);
+            (from != Some(to)).then(|| IssueWrite::Board {
+                field: String::from(name),
+                from: from.cloned(),
+                to: to.clone(),
+            })
+        })
     }
 
     fn reason(&self) -> &'static str {

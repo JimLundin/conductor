@@ -1,8 +1,11 @@
 use home::IssueId;
 use home::flow::command::Change;
-use home::issue::{IssueCreate, Lookup, Opened, Openings, SendFailure};
-use home::operations::{Handle, Intent, Opening};
+use home::issue::{
+    IssueCreate, IssueWrite, Lookup, Opened, Openings, SendFailure,
+};
+use home::operations::{Handle, Intent, Opening, follows_opening};
 
+use crate::edits::deliver;
 use crate::operations::{Attempt, Operations};
 use crate::relations::relations;
 use crate::{IssueTracker, Project, WriteError};
@@ -18,17 +21,40 @@ impl Project<'_> {
             project: change.observation.project(),
             id: self.opened_issue(operations, fresh, change).await?,
         };
+        let settling = self
+            .writer()?
+            .settling(change)
+            .map_err(WriteError::Unsupported)?;
         let changes = relations(&change.mutations);
+        if !follows_opening(&settling, &changes) {
+            return Ok(issue.id);
+        }
+        let seen = self.settled(operations, &issue, settling).await?;
         if !changes.is_empty() {
-            let seen = self
-                .writer()?
-                .native(issue.clone())
-                .await
-                .map_err(WriteError::Read)?
-                .revision();
             self.related(operations, &issue, seen, changes).await?;
         }
         Ok(issue.id)
+    }
+
+    async fn settled(
+        &self,
+        operations: &Operations,
+        issue: &Lookup,
+        settling: Vec<IssueWrite>,
+    ) -> Result<String, WriteError> {
+        let tracker = self.writer()?;
+        let observed = tracker
+            .native(issue.clone())
+            .await
+            .map_err(WriteError::Read)?;
+        if settling.is_empty() {
+            return Ok(observed.revision());
+        }
+        let intent = Intent::edit(issue, observed.revision(), settling);
+        let attempt = operations.begin(operations.handle()?, intent, true)?;
+        Ok(deliver(tracker, attempt, issue.clone(), observed)
+            .await?
+            .revision())
     }
 
     async fn opened_issue(

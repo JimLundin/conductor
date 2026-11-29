@@ -96,6 +96,9 @@ pub trait IssueTracker: Send + Sync {
         change: &Change,
         handle: Handle,
     ) -> Result<IssueCreate, String>;
+    fn settling(&self, _change: &Change) -> Result<Vec<IssueWrite>, String> {
+        Ok(Vec::new())
+    }
     fn create(
         &self,
         project: ProjectId,

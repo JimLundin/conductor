@@ -3,7 +3,8 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use home::flow::{Colour, Status};
+use home::flow::{Colour, FieldType, Flow, Status};
+use home::issue::SendFailure;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{AccessError, Repository};
@@ -11,6 +12,70 @@ use crate::access::{AccessError, Repository};
 pub const AUTO_ADD: &str = "Auto-add to project";
 
 pub const ITEM_REOPENED: &str = "Item reopened";
+
+pub const STAGE: &str = "Stage";
+
+pub const PRIORITY: &str = "Priority";
+
+#[must_use]
+pub fn field_of(name: &str) -> Option<&'static str> {
+    match name {
+        home::issue::STAGE => Some(STAGE),
+        "priority" => Some(PRIORITY),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn values(flow: &Flow, field: &str) -> Vec<String> {
+    match field {
+        STAGE => flow.stages.iter().map(|stage| stage.name.clone()).collect(),
+        PRIORITY => flow
+            .fields
+            .iter()
+            .find(|declared| declared.name == "priority")
+            .and_then(|declared| match &declared.value {
+                FieldType::Enum(values) => Some(values.clone()),
+                _ => None,
+            })
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+#[must_use]
+pub fn issue_type<'a>(kind: &str, types: &'a [String]) -> Option<&'a str> {
+    types
+        .iter()
+        .find(|name| name.eq_ignore_ascii_case(kind))
+        .map(String::as_str)
+}
+
+#[must_use]
+pub fn kind_of<'a>(flow: &'a Flow, issue_type: &str) -> Option<&'a str> {
+    flow.kinds
+        .iter()
+        .find(|kind| kind.name.eq_ignore_ascii_case(issue_type))
+        .map(|kind| kind.name.as_str())
+}
+
+#[must_use]
+pub fn types_report(flow: &Flow, types: &[String]) -> String {
+    let missing: Vec<&str> = flow
+        .kinds
+        .iter()
+        .map(|kind| kind.name.as_str())
+        .filter(|kind| issue_type(kind, types).is_none())
+        .collect();
+    if missing.is_empty() {
+        String::from("issue types: one per kind\n")
+    } else {
+        format!(
+            "issue types: no type is named after the kinds {}; add them in the account's settings under Issue types\n",
+            missing.join(", ")
+        )
+    }
+}
 
 const TURNED_ON_IN_THE_UI: [&str; 2] = [AUTO_ADD, ITEM_REOPENED];
 
@@ -75,6 +140,38 @@ pub fn synced(statuses: &[Status], existing: &[StatusOption]) -> Sync {
     }
 }
 
+#[must_use]
+pub fn synced_values(values: &[String], existing: &[StatusOption]) -> Sync {
+    let mut unclaimed: Vec<&StatusOption> = existing.iter().collect();
+    let options = values
+        .iter()
+        .map(|value| {
+            let found = unclaimed
+                .iter()
+                .position(|option| same(&option.name, value))
+                .map(|at| unclaimed.remove(at));
+            StatusOption {
+                id: found.and_then(|option| option.id.clone()),
+                name: value.clone(),
+                color: found.map_or_else(
+                    || String::from("GRAY"),
+                    |option| option.color.clone(),
+                ),
+                description: found.map_or_else(String::new, |option| {
+                    option.description.clone()
+                }),
+            }
+        })
+        .collect();
+    Sync {
+        options,
+        removed: unclaimed
+            .into_iter()
+            .map(|option| option.name.clone())
+            .collect(),
+    }
+}
+
 fn same(option: &str, status: &str) -> bool {
     let words = |name: &str| {
         name.split([' ', '-', '_'])
@@ -121,7 +218,56 @@ pub struct StatusField {
 pub struct View {
     pub url: String,
     pub status: Option<StatusField>,
+    pub stage: Option<StatusField>,
+    pub priority: Option<StatusField>,
     pub workflows: Vec<Workflow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldWrite {
+    Create,
+    Update(String),
+    Keep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldPlan {
+    pub name: &'static str,
+    pub sync: Sync,
+    pub write: FieldWrite,
+}
+
+#[must_use]
+pub fn field_plans(flow: &Flow, view: &View) -> Vec<FieldPlan> {
+    [(STAGE, &view.stage), (PRIORITY, &view.priority)]
+        .into_iter()
+        .filter_map(|(name, existing)| {
+            let values = values(flow, name);
+            if values.is_empty() {
+                return None;
+            }
+            let held =
+                existing.as_ref().map_or(&[][..], |field| &field.options);
+            let sync = synced_values(&values, held);
+            let write = match existing {
+                None => FieldWrite::Create,
+                Some(field) if sync.changes(held) => {
+                    FieldWrite::Update(field.id.clone())
+                }
+                Some(_) => FieldWrite::Keep,
+            };
+            Some(FieldPlan { name, sync, write })
+        })
+        .collect()
+}
+
+#[must_use]
+pub const fn board_write_failure(error: AccessError) -> SendFailure {
+    match error {
+        AccessError::RequestFailed => SendFailure::Unknown,
+        AccessError::InvalidConfiguration => SendFailure::Invalid,
+        refused => SendFailure::Rejected(crate::access::read_failure(refused)),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +275,7 @@ pub struct SetUp<'a> {
     pub created: Option<&'a str>,
     pub view: &'a View,
     pub sync: &'a Sync,
+    pub fields: &'a [FieldPlan],
     pub added: usize,
 }
 
@@ -157,6 +304,24 @@ pub fn set_up_report(set_up: &SetUp<'_>) -> String {
             "removed status options: {}",
             set_up.sync.removed.join(", ")
         );
+    }
+    for FieldPlan {
+        name: field, sync, ..
+    } in set_up.fields
+    {
+        let names: Vec<&str> = sync
+            .options
+            .iter()
+            .map(|option| option.name.as_str())
+            .collect();
+        let _said = writeln!(said, "{field} options: {}", names.join(", "));
+        if !sync.removed.is_empty() {
+            let _said = writeln!(
+                said,
+                "removed {field} options: {}",
+                sync.removed.join(", ")
+            );
+        }
     }
     let _said = writeln!(said, "added {} open issues", set_up.added);
     said.push_str(&workflow_report(&set_up.view.url, &set_up.view.workflows));

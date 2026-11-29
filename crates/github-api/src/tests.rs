@@ -81,6 +81,7 @@ mod board;
 mod canvases;
 mod comments;
 mod edits;
+mod fields;
 #[cfg(unix)]
 mod fleet;
 mod opening;

@@ -199,8 +199,29 @@ pub async fn inspect_project(
         .await;
         report.push_str(&line);
         failed |= refused;
+        if tracker.selection.board.is_some() {
+            let (line, refused) =
+                types_line(credentials, tracker, endpoint).await;
+            report.push_str(&line);
+            failed |= refused;
+        }
     }
     Ok((report, u8::from(failed)))
+}
+
+async fn types_line(
+    credentials: &HostCredentials,
+    tracker: &github::configuration::TrackerMapping<'_>,
+    endpoint: &str,
+) -> (String, bool) {
+    let listed = match credentials.connect_at(tracker.selection, endpoint) {
+        Ok(client) => client.issue_types().await,
+        Err(error) => Err(error),
+    };
+    match listed {
+        Ok(types) => (github::board::types_report(tracker.flow, &types), false),
+        Err(error) => (format!("issue types: {error}\n"), true),
+    }
 }
 
 async fn inspect_selection(

@@ -30,6 +30,7 @@ const BLOCKER_READS: usize = 8;
 
 pub struct Tracker {
     pub(crate) client: Client,
+    pub(crate) board: Option<Board>,
     pub(crate) flow: Flow,
     config: Configuration,
     pub(crate) ids: Ids,
@@ -47,6 +48,7 @@ impl Client {
     ) -> Tracker {
         Tracker {
             client: self,
+            board: None,
             flow,
             config,
             ids,
@@ -55,8 +57,49 @@ impl Client {
     }
 }
 
+pub struct Board {
+    pub(crate) id: String,
+    pub(crate) client: Client,
+}
+
+impl Tracker {
+    #[must_use]
+    pub fn on_board(self, id: String, client: Client) -> Self {
+        Self {
+            board: Some(Board { id, client }),
+            ..self
+        }
+    }
+
+    pub(crate) async fn boarded(
+        &self,
+        issues: Vec<(&str, &mut NativeIssue)>,
+    ) -> Result<(), ReadFailure> {
+        let Some(board) = &self.board else {
+            return Ok(());
+        };
+        let ids: Vec<&str> = issues.iter().map(|(id, _)| *id).collect();
+        let mut found = board
+            .client
+            .board_values(&board.id, &ids)
+            .await
+            .map_err(read_failure)?;
+        for (id, native) in issues {
+            native.board = found.remove(id).unwrap_or_default();
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct IssueType {
+    pub name: String,
+}
+
 #[derive(serde::Deserialize)]
 pub struct ReturnedIssue {
+    #[serde(rename = "type", default)]
+    pub issue_type: Option<IssueType>,
     pub state_reason: Option<String>,
     pub parent_issue_url: Option<String>,
     pub issue_dependencies_summary: Option<Dependencies>,
@@ -104,14 +147,19 @@ impl Tracker {
             .buffered(BLOCKER_READS)
             .try_collect()
             .await?;
-        let records = items
+        let mut read = items
             .into_iter()
             .zip(blockers)
-            .map(|(returned, blocked_by)| {
-                self.record(returned, blocked_by)
-                    .map(|record| self.mapped(request.project, record))
-            })
-            .collect::<Result<_, _>>()?;
+            .map(|(returned, blocked_by)| self.record(returned, blocked_by))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !read.is_empty() {
+            self.boarded(read.iter_mut().map(Record::boarded).collect())
+                .await?;
+        }
+        let records = read
+            .into_iter()
+            .map(|record| self.mapped(request.project, record))
+            .collect();
         Ok(Page { records, next })
     }
 
@@ -233,7 +281,7 @@ impl Tracker {
             created: u64::try_from(issue.created_at.timestamp_millis())
                 .map(UnixMillis)
                 .map_err(|_| ReadFailure::InvalidResponse)?,
-            native: native(issue, value.state_reason),
+            native: native(issue, value.state_reason, value.issue_type),
             parent,
             blocked_by,
         })
@@ -364,7 +412,8 @@ impl Tracker {
                         value.issue.pull_request.is_some(),
                     )?;
                     let blocked_by = self.blocked_by(&value).await?;
-                    let record = self.record(value, blocked_by)?;
+                    let mut record = self.record(value, blocked_by)?;
+                    self.boarded(Vec::from([record.boarded()])).await?;
                     return Ok(Located::Found(Box::new(record)));
                 }
             }
@@ -372,9 +421,15 @@ impl Tracker {
     }
 }
 
-pub fn native(issue: Issue, reason: Option<String>) -> NativeIssue {
+pub fn native(
+    issue: Issue,
+    reason: Option<String>,
+    issue_type: Option<IssueType>,
+) -> NativeIssue {
     NativeIssue {
         title: issue.title,
+        issue_type: issue_type.map(|named| named.name),
+        board: BTreeMap::new(),
         body: issue.body.unwrap_or_default(),
         open: matches!(issue.state, octocrab::models::IssueState::Open),
         reason,
@@ -467,6 +522,10 @@ impl IssueTracker for Tracker {
         handle: Handle,
     ) -> Result<IssueCreate, String> {
         mapping::opening(&self.flow, &self.config, change, &handle.to_string())
+    }
+
+    fn settling(&self, change: &Change) -> Result<Vec<IssueWrite>, String> {
+        mapping::settling(&self.flow, &self.config, change)
     }
 
     fn create(

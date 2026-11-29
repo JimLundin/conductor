@@ -39,7 +39,7 @@ pub struct Github {
 
 impl Github {
     fn tracker(&self) -> Result<Tracker, ReadFailure> {
-        Ok(self
+        let tracker = self
             .credentials
             .connect_at(&self.selection, &self.endpoint)
             .map_err(crate::read_failure)?
@@ -48,7 +48,18 @@ impl Github {
                 self.mapping.clone(),
                 self.ids.clone(),
                 self.repositories.clone(),
-            ))
+            );
+        let Some(board) = &self.selection.board else {
+            return Ok(tracker);
+        };
+        let repository =
+            github::access::Repository::parse(&self.selection.resource)
+                .map_err(crate::read_failure)?;
+        let boards = self
+            .credentials
+            .connect_board_at(&repository, &self.endpoint)
+            .map_err(crate::read_failure)?;
+        Ok(tracker.on_board(board.clone(), boards))
     }
 }
 
@@ -79,6 +90,22 @@ pub fn connect(
     project: &Project,
     resolver: FleetResolver,
 ) -> Result<Connection, String> {
+    connect_with(
+        data,
+        home,
+        project,
+        HostCredentials::with_fleet(data, resolver),
+        github::mapping::AUTHORITY,
+    )
+}
+
+pub fn connect_with(
+    data: &Path,
+    home: &Snapshot,
+    project: &Project,
+    credentials: HostCredentials,
+    endpoint: &str,
+) -> Result<Connection, String> {
     let tracker = selected(home, &project.name)?
         .tracker
         .ok_or_else(|| String::from("its adapter isn't GitHub"))?;
@@ -88,8 +115,8 @@ pub fn connect(
         repositories: Repositories::of(home.projects()),
         flow: tracker.flow.clone(),
         mapping: tracker.mapping,
-        credentials: HostCredentials::with_fleet(data, resolver),
-        endpoint: String::from(github::mapping::AUTHORITY),
+        credentials,
+        endpoint: String::from(endpoint),
     });
     Ok(Connection {
         canvases: Box::new(Canvases {

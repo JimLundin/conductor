@@ -56,7 +56,7 @@ fn planned(
     Ok(Intent::edit(&edit.issue, edit.seen.clone(), writes))
 }
 
-async fn deliver(
+pub async fn deliver(
     tracker: &dyn IssueTracker,
     mut attempt: Attempt,
     issue: Lookup,

@@ -245,6 +245,14 @@ impl Intent {
     }
 }
 
+#[must_use]
+pub const fn follows_opening(
+    settling: &[IssueWrite],
+    relations: &[RelationChange],
+) -> bool {
+    !settling.is_empty() || !relations.is_empty()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelationWork {
     Resume {

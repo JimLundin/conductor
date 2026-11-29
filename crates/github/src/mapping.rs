@@ -20,6 +20,7 @@ use crate::IssueNumber;
 use crate::access::{Repositories, Repository};
 use crate::configuration::Configuration;
 
+mod boarded;
 mod footer;
 mod labels;
 pub mod relate;
@@ -27,7 +28,7 @@ mod relations;
 mod writes;
 
 pub use footer::carries;
-pub use writes::{opening, writes};
+pub use writes::{opening, settling, writes};
 
 pub const AUTHORITY: &str = "https://api.github.com";
 
@@ -39,6 +40,17 @@ pub struct Record {
     pub native: NativeIssue,
     pub parent: Option<Native>,
     pub blocked_by: Option<Vec<Native>>,
+}
+
+impl Record {
+    pub fn boarded(&mut self) -> (&str, &mut NativeIssue) {
+        let node = self
+            .locator
+            .addresses
+            .get("node_id")
+            .map_or("", String::as_str);
+        (node, &mut self.native)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,8 +114,11 @@ pub fn observe(
         subject: format!("{project}/{}", record.id),
         entries: Vec::new(),
     };
-    let labels =
+    let mut labels =
         labels::Labels::read(config, &record.native.labels, &mut findings);
+    if config.board {
+        boarded::overlay(flow, &record.native, &mut labels.managed);
+    }
     let status = labels.status(&record.native, flow, config, &mut findings);
     let kind = labels
         .managed

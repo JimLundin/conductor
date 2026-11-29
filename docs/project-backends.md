@@ -233,6 +233,29 @@ adds the repository's open issues to the board, since GitHub's auto-add
 workflow skips issues that already exist. Run it again after changing the
 project's statuses in `home.toml`.
 
+Setup also brings two more single-select fields in line, Stage with the
+flow's stages and Priority with the values of its `priority` field, each in
+order. It creates a field that is missing, keeps the id, colour and
+description of an option whose name matches, and names every option it
+removed.
+
+On a project with a board, an issue's kind is its native issue type, and its
+stage and priority are its values in the board's Stage and Priority fields.
+Conductor matches a kind to the issue type of the same name, ignoring case,
+and adds no `work/kind/`, `work/stage/` or `work/priority/` label. It reads
+the repository's types through the GraphQL `repository.issueTypes`
+connection with the repository's own credential, since GitHub refuses
+`user.issueTypes` to it. `home issue new` opens the issue with its type
+through the REST `type` parameter, then adds it to the board and sets its
+Stage and Priority with the board credential. A move or a set changes the
+issue type with the REST `type` parameter and a field with
+`updateProjectV2ItemFieldValue`. A project without a board keeps the labels
+until the label migration.
+
+An account's issue types are Task, Bug and Feature until its owner adds
+more under Settings, Issue types. `home project access` names each kind that
+no issue type matches.
+
 The API can't turn a board's workflows on. `home project access` names
 each of Auto-add to project and Item reopened that is off, with the
 board's URL; turn them on there under Workflows, and point Item reopened at
