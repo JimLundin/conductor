@@ -84,8 +84,8 @@ mod edits;
 mod fields;
 #[cfg(unix)]
 mod fleet;
-mod milestones;
 mod migration;
+mod milestones;
 mod opening;
 mod relations;
 mod statuses;
