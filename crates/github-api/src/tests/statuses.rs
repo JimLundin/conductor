@@ -239,3 +239,21 @@ async fn an_issue_githubs_workflow_moved_to_done_on_close_reads_as_done_with_the
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn an_issue_closed_as_not_planned_whose_board_status_reads_done_reads_as_the_first_dropped_status()
+-> anyhow::Result<()> {
+    let (base, served) = exchanges(vec![
+        reply(ISSUE, 200, &state(Some("not_planned"))),
+        held(Some("Done")),
+        reply(COMMENTS, 200, &json!([])),
+    ])
+    .await?;
+    let observed = on_board(&base)?.read(lookup("146")?).await?;
+    served.await??;
+    let IssueState::Valid { issue, .. } = observed.state else {
+        return Err(anyhow::anyhow!("unreadable: {:?}", observed.findings));
+    };
+    assert_eq!(issue.status, "dropped");
+    Ok(())
+}

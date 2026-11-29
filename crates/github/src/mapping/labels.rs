@@ -124,6 +124,13 @@ impl Labels {
                 ));
                 return status.clone();
             };
+            if config.board
+                && let Some(within) =
+                    closed_role(record).filter(|role| *role != declared.role)
+                && let Some(first) = flow.holding(config.project, within)
+            {
+                return String::from(first);
+            }
             let expected = match declared.role {
                 Role::Terminal => Some("completed"),
                 Role::Dropped => Some("not_planned"),
@@ -154,6 +161,14 @@ impl Labels {
                 String::new()
             }
         }
+    }
+}
+
+fn closed_role(record: &NativeIssue) -> Option<Role> {
+    match (record.open, record.reason.as_deref()) {
+        (false, Some("completed")) => Some(Role::Terminal),
+        (false, Some("not_planned")) => Some(Role::Dropped),
+        _ => None,
     }
 }
 
