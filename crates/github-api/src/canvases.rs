@@ -25,7 +25,7 @@ use project_runtime::tracker::{
 };
 use project_runtime::{Registration, Registry};
 
-use crate::{CanvasCache, FleetResolver, HostCredentials, Tracker};
+use crate::{CanvasCache, FleetResolver, HostCredentials, Milestones, Tracker};
 
 pub struct Github {
     selection: Selection,
@@ -38,17 +38,19 @@ pub struct Github {
 }
 
 impl Github {
+    pub(crate) fn client(
+        &self,
+    ) -> Result<crate::Client, github::access::AccessError> {
+        self.credentials.connect_at(&self.selection, &self.endpoint)
+    }
+
     fn tracker(&self) -> Result<Tracker, ReadFailure> {
-        let tracker = self
-            .credentials
-            .connect_at(&self.selection, &self.endpoint)
-            .map_err(crate::read_failure)?
-            .tracker(
-                self.flow.clone(),
-                self.mapping.clone(),
-                self.ids.clone(),
-                self.repositories.clone(),
-            );
+        let tracker = self.client().map_err(crate::read_failure)?.tracker(
+            self.flow.clone(),
+            self.mapping.clone(),
+            self.ids.clone(),
+            self.repositories.clone(),
+        );
         let Some(board) = &self.selection.board else {
             return Ok(tracker);
         };
@@ -123,6 +125,10 @@ pub fn connect_with(
             data: data.to_path_buf(),
             project: project.id,
             backends: project.backends.clone(),
+            github: Arc::clone(&github),
+        }),
+        milestones: Box::new(Milestones {
+            project: project.id,
             github: Arc::clone(&github),
         }),
         connector: github,

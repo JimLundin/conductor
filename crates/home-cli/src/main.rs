@@ -384,6 +384,7 @@ mod tests {
                 );
                 Ok(Connection {
                     canvases: Box::new(github),
+                    milestones: Box::new(home_store::Memory::default()),
                     connector: Arc::new(Offline),
                 })
             })?;

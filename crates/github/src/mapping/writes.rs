@@ -1,3 +1,4 @@
+use super::milestone::Wanted;
 use crate::board;
 use crate::configuration::{Configuration, FieldSource};
 use alloc::{
@@ -30,6 +31,7 @@ struct Planned<'a> {
     human: Option<Body>,
     footer: Option<toml::Table>,
     issue_type: Option<String>,
+    milestone: Wanted,
 }
 
 pub fn writes(
@@ -50,6 +52,7 @@ pub fn writes(
         human: None,
         footer: None,
         issue_type: None,
+        milestone: Wanted::Kept,
     };
     for mutation in mutations {
         planned.apply(mutation)?;
@@ -63,7 +66,7 @@ pub fn opening(
     change: &Change,
     operation: &str,
 ) -> Result<IssueCreate, String> {
-    opened(flow, config, change, operation).map(|(create, _)| create)
+    opened(flow, config, change, operation).map(|(create, ..)| create)
 }
 
 pub fn settling(
@@ -71,15 +74,7 @@ pub fn settling(
     config: &Configuration,
     change: &Change,
 ) -> Result<Vec<IssueWrite>, String> {
-    let (_, board) = opened(flow, config, change, "")?;
-    Ok(board
-        .into_iter()
-        .map(|(field, to)| IssueWrite::Board {
-            field,
-            from: None,
-            to,
-        })
-        .collect())
+    opened(flow, config, change, "").map(|(_, settled)| settled)
 }
 
 fn opened(
@@ -87,7 +82,7 @@ fn opened(
     config: &Configuration,
     change: &Change,
     operation: &str,
-) -> Result<(IssueCreate, BTreeMap<String, String>), String> {
+) -> Result<(IssueCreate, Vec<IssueWrite>), String> {
     let (issue, body) = change.observation.editable()?;
     let blank = NativeIssue {
         title: String::new(),
@@ -97,6 +92,7 @@ fn opened(
         open: true,
         reason: None,
         board: BTreeMap::new(),
+        milestone: None,
     };
     let mut planned = Planned {
         flow,
@@ -110,6 +106,7 @@ fn opened(
         human: Some(Body::of(&body.body_text())),
         footer: None,
         issue_type: None,
+        milestone: Wanted::Kept,
     };
     planned.label(KIND, &issue.kind)?;
     if issue.status != config.defaults.open && !config.board {
@@ -142,7 +139,16 @@ fn opened(
             labels: planned.labels,
             issue_type: planned.issue_type,
         },
-        planned.board,
+        planned
+            .board
+            .into_iter()
+            .map(|(field, to)| IssueWrite::Board {
+                field,
+                from: None,
+                to,
+            })
+            .chain(planned.milestone.write(None))
+            .collect(),
     ))
 }
 
@@ -315,6 +321,12 @@ impl Planned<'_> {
                 (FieldSource::Metadata, _) => {
                     self.footer_entry("fields", field, datum(value))
                 }
+                (FieldSource::Milestone, _) => {
+                    self.milestone = Wanted::of(value).ok_or_else(|| {
+                        format!("{field} names a milestone by its title")
+                    })?;
+                    Ok(())
+                }
                 (FieldSource::CreationTime, _) => Err(format!(
                     "{field} is the issue's creation time on GitHub, which doesn't change"
                 )),
@@ -453,6 +465,7 @@ impl Planned<'_> {
                     to: value.clone(),
                 }),
         );
+        writes.extend(self.milestone.write(observed.milestone.as_deref()));
         if let Some(title) = &self.title
             && *title != observed.title
         {

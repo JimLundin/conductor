@@ -23,6 +23,7 @@ fn record() -> Result<Record, String> {
             reason: None,
             issue_type: None,
             board: BTreeMap::new(),
+            milestone: None,
             labels: Vec::from([String::from("Customer report")]),
         },
         parent: None,

@@ -39,6 +39,7 @@ fn native(labels: &[&str], body: &str) -> NativeIssue {
         open: true,
         reason: None,
         board: BTreeMap::new(),
+        milestone: None,
     }
 }
 

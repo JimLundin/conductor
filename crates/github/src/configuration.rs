@@ -27,6 +27,7 @@ pub enum FieldSource {
     CreationTime,
     OrdinaryLabels,
     Metadata,
+    Milestone,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

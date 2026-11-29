@@ -293,6 +293,7 @@ impl Github {
                 reason: None,
                 issue_type: None,
                 board: BTreeMap::new(),
+                milestone: None,
             },
         )?;
         github::ISSUER.read(&id).ok_or_else(|| String::from("id"))
@@ -319,6 +320,7 @@ fn applied(mut issue: NativeIssue, write: &IssueWrite) -> NativeIssue {
         IssueWrite::Board { field, to, .. } => {
             issue.board.insert(field.clone(), to.clone());
         }
+        IssueWrite::Milestone { to, .. } => issue.milestone.clone_from(to),
     }
     issue
 }
@@ -542,6 +544,7 @@ fn connect(
     });
     Ok(Connection {
         canvases: Box::new(Memory::default()),
+        milestones: Box::new(home_store::Memory::default()),
         connector: Arc::new(Connected(
             github,
             project.backends.tracker.clone().ok_or("no tracker")?,
@@ -597,6 +600,7 @@ impl Home {
                 reason: None,
                 issue_type: None,
                 board: BTreeMap::new(),
+                milestone: None,
             },
         )?;
         Ok(Self { root })
@@ -891,6 +895,7 @@ fn issue_set_parent_on_a_github_issue_makes_it_a_sub_issue_and_writes_no_footer(
             reason: None,
             issue_type: None,
             board: BTreeMap::new(),
+            milestone: None,
         },
     )?;
     let (said, code) =
@@ -951,6 +956,7 @@ fn spec(data: &Path, id: &str) -> Result<(), String> {
             reason: None,
             issue_type: None,
             board: BTreeMap::new(),
+            milestone: None,
         },
     )
 }
@@ -1039,6 +1045,7 @@ fn a_create_whose_request_never_reached_github_is_sent_again_once_a_newer_issue_
             reason: None,
             issue_type: None,
             board: BTreeMap::new(),
+            milestone: None,
         },
     )?;
     home.requests();

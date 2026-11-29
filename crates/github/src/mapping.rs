@@ -23,6 +23,7 @@ use crate::configuration::Configuration;
 mod boarded;
 mod footer;
 mod labels;
+mod milestone;
 pub mod relate;
 mod relations;
 mod writes;
@@ -146,7 +147,7 @@ pub fn observe(
             .and_then(|field| fields.get(&field.name))
             .and_then(Datum::text),
     );
-    let issue = Issue {
+    let mut issue = Issue {
         id: record.id,
         project,
         title: record.native.title.clone(),
@@ -164,6 +165,7 @@ pub fn observe(
         canvases: Vec::new(),
         log: Vec::new(),
     };
+    milestone::overlay(flow, config, &record.native, &mut issue);
     if let Err(problem) = graph::validate(flow, &issue) {
         findings.error(problem.to_string());
     }

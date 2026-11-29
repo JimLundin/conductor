@@ -145,6 +145,7 @@ async fn a_tracked_project_s_canvases_are_kept_by_its_tracker_s_store()
         followed(Box::new(FolderStore::new(scratch.0.clone())), |_, _, _| {
             Ok(Connection {
                 canvases: Box::new(Memory::default()),
+                milestones: Box::new(Memory::default()),
                 connector: Arc::new(Offline),
             })
         });
@@ -233,6 +234,7 @@ fn all_reports_the_strays_of_every_tracker_s_store() -> Result<(), String> {
         store.stray(project.id, None, stray("issues/146#issuecomment-1"));
         Ok(Connection {
             canvases: Box::new(store),
+            milestones: Box::new(Memory::default()),
             connector: Arc::new(Offline),
         })
     });
@@ -323,6 +325,7 @@ fn all_lists_the_markdown_canvases_and_reports_a_tracker_whose_store_fails_on_it
     let trackers = followed(Box::new(home_store), |_, _, _| {
         Ok(Connection {
             canvases: Box::new(Unreachable),
+            milestones: Box::new(Memory::default()),
             connector: Arc::new(Offline),
         })
     });
@@ -509,6 +512,7 @@ async fn a_refresh_of_a_tracked_project_refreshes_its_tracker_s_store_and_an_off
         |_, _, project| {
             Ok(Connection {
                 canvases: Box::new(RateLimited(Memory::default())),
+                milestones: Box::new(Memory::default()),
                 connector: Arc::new(Online(
                     project.backends.tracker.clone().ok_or("no tracker")?,
                 )),
@@ -541,6 +545,7 @@ async fn a_fresh_read_of_a_tracked_issue_refreshes_its_canvases_and_an_offline_l
         |_, _, project| {
             Ok(Connection {
                 canvases: Box::new(RateLimited(Memory::default())),
+                milestones: Box::new(Memory::default()),
                 connector: Arc::new(Online(
                     project.backends.tracker.clone().ok_or("no tracker")?,
                 )),
@@ -558,6 +563,59 @@ async fn a_fresh_read_of_a_tracked_issue_refreshes_its_canvases_and_an_offline_l
             trackers.look(&home(), &issue).await?.status.failure,
         ),
         (Some(ReadFailure::RateLimited), None)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_tracked_project_s_milestones_are_kept_by_its_tracker_and_the_home_holds_none()
+-> Result<(), String> {
+    let scratch = Scratch::new("milestones")?;
+    let mut trackers =
+        followed(Box::new(FolderStore::new(scratch.0.clone())), |_, _, _| {
+            Ok(Connection {
+                canvases: Box::new(Memory::default()),
+                milestones: Box::new(Memory::default()),
+                connector: Arc::new(Offline),
+            })
+        });
+    let tracked = id(TRACKED)?;
+    let beta = home::milestone::Milestone {
+        title: String::from("Beta"),
+        due: None,
+        state: home::milestone::State::Open,
+        description: String::new(),
+    };
+    let wrote = trackers
+        .open_milestone(tracked, home::Slug::new(1), &beta)
+        .await?;
+    let mut held = trackers.milestones(tracked).await?;
+    let titles: Vec<String> = held
+        .iter()
+        .map(|record| record.milestone.title.clone())
+        .collect();
+    let closing = home::milestone::closed(&held.remove(0))?;
+    trackers.save_milestone(tracked, &closing).await?;
+    assert_eq!(
+        (
+            wrote.home_file,
+            titles,
+            trackers
+                .milestones(tracked)
+                .await?
+                .into_iter()
+                .map(|record| record.milestone.state)
+                .collect::<Vec<_>>(),
+            trackers.touches_milestone(tracked, &closing.key),
+            scratch.files()?,
+        ),
+        (
+            None,
+            Vec::from([String::from("Beta")]),
+            Vec::from([home::milestone::State::Closed]),
+            Vec::<String>::new(),
+            0,
+        )
     );
     Ok(())
 }

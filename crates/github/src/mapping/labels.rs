@@ -89,7 +89,7 @@ impl Labels {
                     .cloned()
                     .map(Datum::Text)
                     .or_else(|| field.default.clone()),
-                FieldSource::Metadata => None,
+                FieldSource::Metadata | FieldSource::Milestone => None,
             };
             if let Some(value) = mapped {
                 fields.insert(field.name.clone(), value);

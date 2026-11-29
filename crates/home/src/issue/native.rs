@@ -15,6 +15,8 @@ pub struct NativeIssue {
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub board: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub milestone: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,10 @@ pub enum IssueWrite {
         from: Option<String>,
         to: String,
     },
+    Milestone {
+        from: Option<String>,
+        to: Option<String>,
+    },
 }
 
 impl NativeIssue {
@@ -94,6 +100,10 @@ impl NativeIssue {
         for (name, value) in &self.board {
             field(&mut hash, name);
             field(&mut hash, value);
+        }
+        if let Some(milestone) = &self.milestone {
+            hash.update(b"milestone");
+            field(&mut hash, milestone);
         }
         data_encoding::HEXLOWER.encode(&hash.finalize())
     }
@@ -125,6 +135,7 @@ impl IssueWrite {
             Self::Board { field, to, .. } => {
                 issue.board.get(field).is_some_and(|value| value == to)
             }
+            Self::Milestone { to, .. } => issue.milestone == *to,
         }
     }
 
@@ -155,6 +166,7 @@ impl IssueWrite {
                     before.board.remove(field);
                 }
             },
+            Self::Milestone { from, .. } => before.milestone.clone_from(from),
         }
         before
     }

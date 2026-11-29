@@ -17,7 +17,9 @@ use home::operations::Handle;
 use home::project::Project;
 use home::tracker::{self, Tracker};
 use home::{IssueId, IssueKey, ProjectId, Slug};
-use home_store::{CanvasStore, Kept, Memory, Putting, StoreError, Wrote};
+use home_store::{
+    CanvasStore, Kept, Memory, MilestoneStore, Putting, StoreError, Wrote,
+};
 
 use crate::issues::IssueCache;
 use crate::operations::Operations;
@@ -53,6 +55,7 @@ impl TrackerStore for Memory {
 
 pub struct Connection {
     pub canvases: Box<dyn TrackerStore>,
+    pub milestones: Box<dyn MilestoneStore + Send + Sync>,
     pub connector: Arc<dyn Connector>,
 }
 
@@ -62,6 +65,7 @@ struct Configured {
     name: String,
     backends: Backends,
     canvases: Box<dyn TrackerStore>,
+    milestones: Box<dyn MilestoneStore + Send + Sync>,
     connector: Arc<dyn Connector>,
 }
 
@@ -137,6 +141,7 @@ impl Trackers {
                             name: tracked.name.clone(),
                             backends: tracked.backends.clone(),
                             canvases: connection.canvases,
+                            milestones: connection.milestones,
                             connector: connection.connector,
                         }))
                     }
@@ -152,6 +157,15 @@ impl Trackers {
     fn selected(&self, project: ProjectId) -> Result<&Selected, String> {
         self.selected
             .get(&project)
+            .ok_or_else(|| format!("no project {project} in the home"))
+    }
+
+    fn selected_mut(
+        &mut self,
+        project: ProjectId,
+    ) -> Result<&mut Selected, String> {
+        self.selected
+            .get_mut(&project)
             .ok_or_else(|| format!("no project {project} in the home"))
     }
 
@@ -466,7 +480,9 @@ impl Trackers {
     ) -> Result<Vec<Record>, String> {
         match self.selected(project)? {
             Selected::Markdown => self.markdown.milestones(project).await,
-            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Configured(configured) => {
+                configured.milestones.milestones(project).await
+            }
             Selected::Unbuilt(reason) => Err(reason.clone()),
         }
     }
@@ -477,11 +493,13 @@ impl Trackers {
         slug: Slug,
         milestone: &Milestone,
     ) -> Result<Wrote, String> {
-        match self.selected(project)? {
+        match self.selected_mut(project)? {
             Selected::Markdown => {
                 self.markdown.open(project, slug, milestone).await
             }
-            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Configured(configured) => {
+                configured.milestones.open(project, slug, milestone).await
+            }
             Selected::Unbuilt(reason) => Err(reason.clone()),
         }
     }
@@ -491,9 +509,11 @@ impl Trackers {
         project: ProjectId,
         record: &Record,
     ) -> Result<Wrote, String> {
-        match self.selected(project)? {
+        match self.selected_mut(project)? {
             Selected::Markdown => self.markdown.save(project, record).await,
-            Selected::Configured(configured) => Err(configured.no_milestones()),
+            Selected::Configured(configured) => {
+                configured.milestones.save(project, record).await
+            }
             Selected::Unbuilt(reason) => Err(reason.clone()),
         }
     }
@@ -509,12 +529,6 @@ impl Trackers {
         } else {
             Vec::new()
         }
-    }
-}
-
-impl Configured {
-    fn no_milestones(&self) -> String {
-        format!("the tracker of {} keeps no milestones yet", self.name)
     }
 }
 

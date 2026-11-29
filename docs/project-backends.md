@@ -96,6 +96,19 @@ deep, or give an issue more than 50 blockers, or a blocker more than 50
 issues it blocks. It sends nothing for a refused write. GitHub's 422 reply
 leaves the operation ready, as an invalid write.
 
+GitHub's tracker keeps milestones as the repository's native milestones,
+through the project's per-repository issue credential. `home milestone
+list` reads them all, open and closed, and a milestone's key is its
+number; `new` creates one and `close` sets its state. The flow's
+`milestone` field is the issue's native milestone, named by title. A
+spec or a standalone issue reads its native milestone into the field, and
+an issue with a parent reads none, since it follows its spec. Setting a
+spec's milestone, or clearing or moving it, sends the same native
+milestone to each sub-issue in the repository first and then to the spec,
+so the board's Milestone field groups a spec with its children. The
+revision covers the milestone, so a rerun finds a spec that already holds
+it done.
+
 An issue edit, `Project::edit_issue`, such as `home issue set my-project 42
 parent=40`, sends its label, title, body and state writes first. It then
 hands each relation it sets to `Project::write_relation`, as an operation of

@@ -6,6 +6,7 @@ mod comments;
 mod credential;
 mod edits;
 mod inspect;
+mod milestones;
 mod opening;
 mod relations;
 
@@ -15,6 +16,7 @@ pub use canvases::{Canvases, Github, connect};
 pub use client::Client;
 pub use credential::{FleetResolver, HostCredentials};
 pub use inspect::{access, project_access, project_access_with_fleet};
+pub use milestones::Milestones;
 
 #[cfg(test)]
 mod tests;

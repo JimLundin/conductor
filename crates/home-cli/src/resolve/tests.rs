@@ -163,6 +163,7 @@ impl Connector for Scripted {
 fn connection(project: &Project, lists: bool) -> Result<Connection, String> {
     Ok(Connection {
         canvases: Box::new(Memory::default()),
+        milestones: Box::new(home_store::Memory::default()),
         connector: Arc::new(Scripted {
             selection: project.backends.tracker.clone().ok_or("no tracker")?,
             project: project.id,

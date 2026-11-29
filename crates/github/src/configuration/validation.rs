@@ -7,6 +7,7 @@ use alloc::{
 };
 use home::ProjectId;
 use home::flow::{FieldRole, FieldType, Flow, Role};
+use home::milestone::membership;
 
 pub(super) fn configuration(
     file: File,
@@ -165,6 +166,7 @@ fn fields(
         let source = match field.role {
             Some(FieldRole::Created) => FieldSource::CreationTime,
             Some(FieldRole::Labels) => FieldSource::OrdinaryLabels,
+            _ if field.name == membership::FIELD => FieldSource::Milestone,
             _ if field.name == "priority" => values(flow, project, &field.name)
                 .map_or(FieldSource::Metadata, |values| {
                     labels(namespace, &field.name, values)
@@ -207,6 +209,7 @@ fn check_source(
         FieldSource::ManagedLabels { .. } => {
             matches!(field.source, FieldSource::ManagedLabels { .. })
         }
+        FieldSource::Milestone => field.source == FieldSource::Milestone,
         FieldSource::Metadata => matches!(
             field.source,
             FieldSource::Metadata | FieldSource::ManagedLabels { .. }

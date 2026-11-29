@@ -440,6 +440,7 @@ pub fn native(
         reason,
         labels: issue.labels.into_iter().map(|label| label.name).collect(),
         board: BTreeMap::new(),
+        milestone: issue.milestone.map(|milestone| milestone.title),
     }
 }
 

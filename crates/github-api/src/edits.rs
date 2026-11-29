@@ -69,6 +69,9 @@ impl Tracker {
         if let IssueWrite::Board { field, to, .. } = &write {
             return self.set_on_board(&issue, field, to).await;
         }
+        if let IssueWrite::Milestone { to, .. } = &write {
+            return self.set_milestone(address.number(), to.as_deref()).await;
+        }
         let route = address.route(&self.client.repository);
         let reader = &self.client.reader;
         let sent: Result<IgnoredAny, octocrab::Error> = match &write {
@@ -117,7 +120,9 @@ impl Tracker {
                     )
                     .await
             }
-            IssueWrite::Board { .. } => return Err(SendFailure::Invalid),
+            IssueWrite::Board { .. } | IssueWrite::Milestone { .. } => {
+                return Err(SendFailure::Invalid);
+            }
         };
         sent.map(drop).map_err(unsent)
     }

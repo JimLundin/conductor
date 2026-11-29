@@ -101,6 +101,7 @@ fn seen(status: Option<&str>) -> NativeIssue {
         board: status.map_or_else(BTreeMap::new, |name| {
             BTreeMap::from([(String::from("Status"), String::from(name))])
         }),
+        milestone: None,
     }
 }
 

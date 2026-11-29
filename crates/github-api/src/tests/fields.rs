@@ -308,6 +308,7 @@ async fn a_move_to_a_stage_on_a_board_sets_the_boards_stage_field_and_adds_no_la
         open: true,
         reason: None,
         board: BTreeMap::from([(String::from("Stage"), String::from("spec"))]),
+        milestone: None,
     };
     let edited = writer
         .registry
