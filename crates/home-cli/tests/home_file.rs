@@ -859,10 +859,8 @@ fn check_warns_of_a_closed_milestone_that_still_has_an_open_issue()
 fn spec_in_beta_with_an_app_task(
     name: &str,
 ) -> std::io::Result<(Scratch, String, String)> {
-    let scratch = committed_home(
-        name,
-        &format!("{}{}", notes_project(), app_project()),
-    )?;
+    let scratch =
+        committed_home(name, &format!("{}{}", notes_project(), app_project()))?;
     let root = &scratch.0;
     home(root, &["milestone", "new", "notes", "Beta"])?;
     home(root, &["milestone", "new", "app", "Beta"])?;
