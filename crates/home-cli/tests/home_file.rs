@@ -536,9 +536,16 @@ fn a_blocker_in_another_project_s_own_review_status_lets_work_start()
 }
 
 fn milestones(root: &Path) -> std::io::Result<serde_json::Value> {
+    milestones_of(root, "notes")
+}
+
+fn milestones_of(
+    root: &Path,
+    project: &str,
+) -> std::io::Result<serde_json::Value> {
     Ok(serde_json::from_str(&home(
         root,
-        &["milestone", "list", "notes"],
+        &["milestone", "list", project],
     )?)?)
 }
 
@@ -846,5 +853,70 @@ fn check_warns_of_a_closed_milestone_that_still_has_an_open_issue()
         )),
         "{said}"
     );
+    Ok(())
+}
+
+fn spec_in_beta_with_an_app_task(
+    name: &str,
+) -> std::io::Result<(Scratch, String, String)> {
+    let scratch = committed_home(
+        name,
+        &format!("{}{}", notes_project(), app_project()),
+    )?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    home(root, &["milestone", "new", "app", "Beta"])?;
+    let spec = opened_as(root, &["issue", "new", "notes", "spec", "Tables"])?;
+    let said = home(
+        root,
+        &[
+            "issue",
+            "new",
+            "app",
+            "task",
+            "Load tables",
+            &format!("parent=notes {spec}"),
+        ],
+    )?;
+    let task = said
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("wrote app "))
+        .unwrap_or_default()
+        .to_owned();
+    home(root, &["issue", "set", "notes", &spec, "milestone=Beta"])?;
+    Ok((scratch, spec, task))
+}
+
+#[test]
+fn a_task_in_another_project_counts_under_its_spec_s_project_s_milestone()
+-> std::io::Result<()> {
+    let (scratch, _spec, _task) =
+        spec_in_beta_with_an_app_task("milestone-cross-count")?;
+    let root = &scratch.0;
+
+    assert_eq!(
+        counted(&milestones_of(root, "notes")?),
+        [(String::from("Beta"), 2, 0)]
+    );
+    assert_eq!(
+        counted(&milestones_of(root, "app")?),
+        [(String::from("Beta"), 0, 0)]
+    );
+    Ok(())
+}
+
+#[test]
+fn closing_another_project_s_milestone_of_the_same_title_warns_of_no_task_of_the_spec()
+-> std::io::Result<()> {
+    let (scratch, _spec, task) =
+        spec_in_beta_with_an_app_task("milestone-cross-closed")?;
+    let root = &scratch.0;
+    home(root, &["milestone", "close", "app", "Beta", "Shipped"])?;
+
+    let said = home(root, &["check"])?;
+
+    assert!(!said.contains(&task), "{said}");
+    assert!(!said.contains("is closed but"), "{said}");
     Ok(())
 }
