@@ -14,8 +14,10 @@ use home::skills;
 use home::tracker::{Ids, Issuers};
 
 pub mod git;
+mod home_file;
 mod store;
 
+pub use home_file::record;
 pub use store::FolderStore;
 
 #[must_use]
