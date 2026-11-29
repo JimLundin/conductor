@@ -127,6 +127,32 @@ fn a_home_with_only_home_toml_passes_check_and_lists_every_project_with_its_chec
 }
 
 #[test]
+fn scan_adds_a_project_to_a_home_toml_that_writes_its_projects_inline()
+-> std::io::Result<()> {
+    let scratch = Scratch::new("inline-scan");
+    let root = &scratch.0;
+    repository(&root.join("apps/app"), "Cargo.toml")?;
+    fs::write(
+        root.join("home.toml"),
+        format!(
+            "projects = {{ {PROJECT} = {{ name = \"notes\", title = \"Notes\", root = \"e22b7f7b2976650400965d4147ba771675f96076\" }} }}\n{FLOW}"
+        ),
+    )?;
+
+    home(root, &["repos", "scan"])?;
+
+    assert_eq!(home(root, &["check"])?, "0 errors, 0 warnings\n");
+    assert_eq!(
+        home(root, &["repos"])?,
+        format!(
+            "{:<22} apps/app: main\n{:<22} not checked out here\n",
+            "app", "notes"
+        )
+    );
+    Ok(())
+}
+
+#[test]
 fn a_project_without_its_own_statuses_moves_on_the_default_board()
 -> std::io::Result<()> {
     let scratch = committed_home("move", &notes_project())?;

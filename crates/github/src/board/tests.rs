@@ -134,15 +134,10 @@ fn access_names_each_ui_workflow_that_is_off_with_the_board_url() {
 }
 
 #[test]
-fn the_board_id_is_written_into_the_projects_tracker_table()
--> Result<(), String> {
-    let home = "[projects.a1b2c3]\nname = \"work\"\n\n[projects.a1b2c3.backends.tracker]\nadapter = \"github\"\nresource = \"owner/work\"\n\n[projects.d4e5f6.backends.tracker]\nadapter = \"github\"\n";
-    assert_eq!(
-        recorded(home, "a1b2c3", "PVT_kw-1")?,
-        "[projects.a1b2c3]\nname = \"work\"\n\n[projects.a1b2c3.backends.tracker]\nboard = \"PVT_kw-1\"\nadapter = \"github\"\nresource = \"owner/work\"\n\n[projects.d4e5f6.backends.tracker]\nadapter = \"github\"\n"
-    );
-    assert!(recorded(home, "zzzzzz", "PVT_kw").is_err());
-    assert!(recorded(home, "a1b2c3", "PVT\"\nx = 1").is_err());
+fn a_board_entry_names_only_a_board_id() -> Result<(), String> {
+    assert_eq!(board_entry("PVT_kw-1")?, "board = \"PVT_kw-1\"\n");
+    assert!(board_entry("").is_err());
+    assert!(board_entry("PVT\"\nx = 1").is_err());
     Ok(())
 }
 
