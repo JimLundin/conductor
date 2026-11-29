@@ -1,4 +1,4 @@
-import type { MilestoneProgress, Project } from "@conductor/core/schemas/index";
+import type { MilestoneEntry, Project } from "@conductor/core/schemas/index";
 import type { Host } from "@conductor/core/fold/host";
 
 const none = 0;
@@ -16,9 +16,10 @@ interface ProjectMilestones {
   readonly title: string;
   readonly open: ReadonlyArray<MilestoneRow>;
   readonly closed: ReadonlyArray<MilestoneRow>;
+  readonly failure: string | undefined;
 }
 
-const rowOf = (milestone: MilestoneProgress): MilestoneRow => {
+const rowOf = (milestone: MilestoneEntry): MilestoneRow => {
   const total = milestone.open + milestone.closed;
   return {
     count: `${String(milestone.closed)} of ${String(total)} done`,
@@ -29,16 +30,20 @@ const rowOf = (milestone: MilestoneProgress): MilestoneRow => {
   };
 };
 
-const rowsIn = (project: Project, state: MilestoneProgress["state"]): ReadonlyArray<MilestoneRow> =>
+const rowsIn = (project: Project, state: MilestoneEntry["state"]): ReadonlyArray<MilestoneRow> =>
   project.milestones
     .filter((milestone) => milestone.state === state)
     .map((milestone) => rowOf(milestone));
 
 const projectMilestones = (host: Host): ReadonlyArray<ProjectMilestones> =>
   host.projects
-    .filter((project) => project.milestones.length > none)
+    .filter((project) => project.milestones.length > none || project.milestones_failure !== null)
     .map((project) => ({
       closed: rowsIn(project, "closed"),
+      failure:
+        project.milestones_failure === null
+          ? undefined
+          : `Couldn't read the milestones: ${project.milestones_failure}`,
       open: rowsIn(project, "open"),
       project: project.id,
       title: project.title,

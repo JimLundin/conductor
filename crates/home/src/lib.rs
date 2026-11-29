@@ -86,7 +86,7 @@ pub struct Found<'host> {
     pub flow: Option<&'host Flow>,
     pub issues: &'host BTreeMap<ProjectId, Vec<Observation>>,
     pub canvases: &'host BTreeMap<IssueKey, Vec<CanvasEntry>>,
-    pub milestones: &'host BTreeMap<ProjectId, Vec<milestone::Record>>,
+    pub milestones: &'host BTreeMap<ProjectId, milestone::Latest>,
     pub graph: &'host [issue::Issue],
     pub unpushed: u64,
 }
@@ -116,48 +116,56 @@ pub fn view(
         flow: flow.cloned().map(Box::new),
         projects: projects
             .iter()
-            .map(|project| Project {
-                id: project.id,
-                name: project.name.clone(),
-                title: project.title.clone(),
-                remote: project.remote.as_deref().map(vcs::remote::display),
-                profiles: project.profiles.clone(),
-                provides: project.provides.clone(),
-                checkouts: checkouts
-                    .get(&project.id)
-                    .cloned()
-                    .unwrap_or_default(),
-                cloning: cloning
-                    .get(&project.id)
-                    .cloned()
-                    .unwrap_or(Cloning::Idle),
-                issues: issues
-                    .get(&project.id)
-                    .into_iter()
-                    .flatten()
-                    .cloned()
-                    .map(|mut record| {
-                        if let crate::issue::IssueState::Valid {
-                            issue, ..
-                        } = &mut record.state
-                        {
-                            issue.canvases = canvases
-                                .get(&IssueKey {
-                                    project: issue.project,
-                                    id: issue.id.clone(),
-                                })
-                                .cloned()
-                                .unwrap_or_default();
-                        }
-                        record
-                    })
-                    .collect(),
-                milestones: milestone::progress(
-                    milestones.get(&project.id).cloned().unwrap_or_default(),
-                    flow,
-                    graph,
-                    project.id,
-                ),
+            .map(|project| {
+                let latest =
+                    milestones.get(&project.id).cloned().unwrap_or_default();
+                let tallies = flow.map_or_else(BTreeMap::new, |known| {
+                    milestone::membership::tallied(known, graph, project.id)
+                });
+                Project {
+                    id: project.id,
+                    name: project.name.clone(),
+                    title: project.title.clone(),
+                    remote: project.remote.as_deref().map(vcs::remote::display),
+                    profiles: project.profiles.clone(),
+                    provides: project.provides.clone(),
+                    checkouts: checkouts
+                        .get(&project.id)
+                        .cloned()
+                        .unwrap_or_default(),
+                    cloning: cloning
+                        .get(&project.id)
+                        .cloned()
+                        .unwrap_or(Cloning::Idle),
+                    issues: issues
+                        .get(&project.id)
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .map(|mut record| {
+                            if let crate::issue::IssueState::Valid {
+                                issue,
+                                ..
+                            } = &mut record.state
+                            {
+                                issue.canvases = canvases
+                                    .get(&IssueKey {
+                                        project: issue.project,
+                                        id: issue.id.clone(),
+                                    })
+                                    .cloned()
+                                    .unwrap_or_default();
+                            }
+                            record
+                        })
+                        .collect(),
+                    milestones: milestone::Listing::of(
+                        latest.records,
+                        &tallies,
+                    )
+                    .milestones,
+                    milestones_failure: latest.failure,
+                }
             })
             .collect(),
     }

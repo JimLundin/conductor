@@ -1,13 +1,10 @@
 use super::CacheError;
-use crate::storage::{CACHE_BYTES, private};
+use crate::storage::{Storage, opened};
 use home::ProjectId;
 use home::backend::Selection;
 use home::flow::Flow;
 use home::issue::cache::Collection;
-use redb::{
-    Database, ReadableDatabase, ReadableTable, TableDefinition, TableError,
-};
-use std::fs::File;
+use redb::{ReadableDatabase, ReadableTable, TableDefinition, TableError};
 use std::path::{Path, PathBuf};
 
 const COLLECTIONS: TableDefinition<&[u8], &[u8]> =
@@ -25,11 +22,6 @@ fn failed(error: impl std::fmt::Display) -> CacheError {
     CacheError::Store(error.to_string())
 }
 
-struct Storage {
-    database: Database,
-    _lease: File,
-}
-
 impl Scope {
     pub(super) fn new(
         data: &Path,
@@ -41,23 +33,13 @@ impl Scope {
             postcard::to_stdvec(&(project, selection, flow)).map_err(failed)?;
         std::fs::create_dir_all(data).map_err(failed)?;
         Ok(Self {
-            path: data.join("issue-cache.redb"),
+            path: data.join(crate::storage::FILE),
             key,
         })
     }
 
     fn open(&self) -> Result<Storage, CacheError> {
-        let lease =
-            private(&self.path.with_extension("lock")).map_err(failed)?;
-        lease.lock().map_err(failed)?;
-        let database = Database::builder()
-            .set_cache_size(CACHE_BYTES)
-            .create_file(private(&self.path).map_err(failed)?)
-            .map_err(failed)?;
-        Ok(Storage {
-            database,
-            _lease: lease,
-        })
+        opened(&self.path).map_err(CacheError::Store)
     }
 
     pub(super) fn load(&self) -> Result<Collection, CacheError> {

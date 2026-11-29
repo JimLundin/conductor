@@ -12,7 +12,7 @@ const ticket =
   "AFhmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmAQEBAQEBAQEBAQEBAQEBAWh0dHBzOi8vci5leGFtcGxlLw";
 const host = `58${"66".repeat(31)}`;
 
-const homeWithMilestones = (): Home => ({
+const homeWithMilestones = (failure: string | null): Home => ({
   flow: null,
   projects: [
     {
@@ -21,10 +21,11 @@ const homeWithMilestones = (): Home => ({
       id: "7w85je",
       issues: [],
       milestones: [
-        { closed: 2, due: "2026-11-01", open: 0, state: "closed", title: "1. Tables" },
-        { closed: 1, due: "2026-12-01", open: 3, state: "open", title: "2. Loading" },
-        { closed: 0, due: null, open: 0, state: "open", title: "3. Sound" },
+        { closed: 2, description: "", due: "2026-11-01", open: 0, state: "closed", title: "1. Tables" },
+        { closed: 1, description: "Load the tables.", due: "2026-12-01", open: 3, state: "open", title: "2. Loading" },
+        { closed: 0, description: "", due: null, open: 0, state: "open", title: "3. Sound" },
       ],
+      milestones_failure: failure,
       name: "conductor",
       profiles: [],
       provides: [],
@@ -38,14 +39,14 @@ const homeWithMilestones = (): Home => ({
   unpushed: 0,
 });
 
-const shownApp = Effect.scoped(
+const shownApp = (failure: string | null = null) => Effect.scoped(
   Effect.gen(function* showing() {
     const turn = scenario("a_claude_turn_streams_asks_and_finishes");
     const fake = yield* Effect.tryPromise(fakeHost);
     const welcome = yield* turn.welcome(1);
     yield* serve(fake, {
       feed: turn.feed(1),
-      reply: { Welcome: { ...welcome, home: homeWithMilestones() } },
+      reply: { Welcome: { ...welcome, home: homeWithMilestones(failure) } },
       results: [],
     });
     const store = yield* makeStore(page(`#join=${ticket}`, undefined, fake.pipe).boundary);
@@ -61,7 +62,7 @@ const listOf = (html: string, state: string): string =>
 describe("project milestones", () => {
   it.effect("a milestone holding four issues with one done shows one in four", () =>
     Effect.gen(function* verify() {
-      const html = yield* shownApp;
+      const html = yield* shownApp();
       const open = listOf(html, "open");
       expect(open).toContain('<span class="milestone-title">2. Loading</span>');
       expect(open).toContain('<span class="milestone-due">Due 2026-12-01</span>');
@@ -73,10 +74,27 @@ describe("project milestones", () => {
 
   it.effect("a closed milestone is drawn apart from the open ones", () =>
     Effect.gen(function* verify() {
-      const html = yield* shownApp;
+      const html = yield* shownApp();
       expect(listOf(html, "open")).not.toContain("1. Tables");
       expect(listOf(html, "closed")).toContain('<span class="milestone-title">1. Tables</span>');
       expect(listOf(html, "closed")).not.toContain("2. Loading");
+    }),
+  );
+
+  it.effect("a project whose milestone read failed keeps its last milestones and says the read failed", () =>
+    Effect.gen(function* verify() {
+      const html = yield* shownApp("GitHub's milestones: the tracker is unreachable");
+      expect(listOf(html, "open")).toContain('<span class="milestone-title">2. Loading</span>');
+      expect(html).toContain(
+        '<p class="milestones-failure">Couldn&#x27;t read the milestones: GitHub&#x27;s milestones: the tracker is unreachable</p>',
+      );
+    }),
+  );
+
+  it.effect("a project whose milestones read shows no failure", () =>
+    Effect.gen(function* verify() {
+      const html = yield* shownApp();
+      expect(html).not.toContain("milestones-failure");
     }),
   );
 });

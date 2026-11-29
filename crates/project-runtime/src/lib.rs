@@ -1,6 +1,7 @@
 mod comments;
 mod edits;
 pub mod issues;
+mod milestones;
 mod opening;
 pub mod operations;
 mod relations;
