@@ -7,7 +7,6 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use home::canvas::{CanvasKey, Held};
-use home::flow::PATH;
 use home::flow::command::{
     Asked, Checked, Command, Context, Fetched, Given, Need, Outcome, Source,
     Wanted, asked, homeless, run,
@@ -31,7 +30,7 @@ use resolve::Trackers;
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let (text, code) = operations::status(&args).unwrap_or_else(|| {
-        root(&args)
+        root()
             .as_deref()
             .map_or_else(homeless, |home| answered(home, &args))
     });
@@ -289,21 +288,13 @@ fn stdin() -> Result<String, String> {
         .map_err(|err| format!("stdin: {err}"))
 }
 
-fn root(args: &[String]) -> Option<PathBuf> {
-    root_from(
-        &env::current_dir().ok()?,
-        home::backend::configuration_query(args),
-    )
+fn root() -> Option<PathBuf> {
+    root_from(&env::current_dir().ok()?)
 }
 
-fn root_from(at: &Path, configuration_query: bool) -> Option<PathBuf> {
+fn root_from(at: &Path) -> Option<PathBuf> {
     at.ancestors()
-        .find(|folder| {
-            folder.join(PATH).is_file()
-                || folder.join(HOME_FILE).is_file()
-                || (configuration_query
-                    && home_files::has_configuration(folder))
-        })
+        .find(|folder| folder.join(HOME_FILE).is_file())
         .map(Path::to_path_buf)
 }
 
@@ -358,13 +349,12 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir()
             .join(format!("home-tracker-stray-{}", std::process::id()));
-        let project = root.join("projects/hyn162");
-        std::fs::create_dir_all(&project)?;
-        std::fs::create_dir_all(root.join("docs/agents"))?;
-        std::fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+        std::fs::create_dir_all(&root)?;
         std::fs::write(
-            project.join("project.toml"),
-            "name = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
+            root.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n"
+            ),
         )?;
         let loaded = home_files::read(&root, adapters::ISSUERS);
         let context = super::context();
@@ -409,13 +399,12 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir()
             .join(format!("home-unmapped-{}", std::process::id()));
-        let project = root.join("projects/hyn162");
-        std::fs::create_dir_all(&project)?;
-        std::fs::create_dir_all(root.join("docs/agents"))?;
-        std::fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+        std::fs::create_dir_all(&root)?;
         std::fs::write(
-            project.join("project.toml"),
-            "name = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\noptions = 'colour = \"blue\"'\n",
+            root.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\noptions = 'colour = \"blue\"'\n"
+            ),
         )?;
         let canvas = root.join("design.json");
         std::fs::write(
@@ -460,15 +449,13 @@ mod tests {
                 },
             )
         });
-        let kept = std::fs::read_dir(&project)?
-            .map(|found| found.map(|entry| entry.file_name()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let wrote = root.join("issues").exists();
         std::fs::remove_dir_all(&root)?;
         for (text, code) in &said {
             assert!(text.contains("unknown field `colour`"), "{text}");
             assert_eq!(*code, 1, "{text}");
         }
-        assert_eq!(kept, Vec::from([std::ffi::OsString::from("project.toml")]));
+        assert!(!wrote);
         Ok(())
     }
 
@@ -477,13 +464,12 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let root = std::env::temp_dir()
             .join(format!("home-check-unbuilt-{}", std::process::id()));
-        let project = root.join("projects/hyn162");
-        std::fs::create_dir_all(&project)?;
-        std::fs::create_dir_all(root.join("docs/agents"))?;
-        std::fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+        std::fs::create_dir_all(&root)?;
         std::fs::write(
-            project.join("project.toml"),
-            "name = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
+            root.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n"
+            ),
         )?;
         let loaded = home_files::read(&root, adapters::ISSUERS);
         let context = super::context();
@@ -511,32 +497,19 @@ mod tests {
     }
 
     #[test]
-    fn a_configuration_query_finds_its_home_without_issue_flow()
+    fn a_home_is_the_nearest_folder_holding_home_toml_only()
     -> std::io::Result<()> {
         let root = std::env::temp_dir()
-            .join(format!("home-config-discovery-{}", std::process::id()));
-        let project = root.join("projects/a1b2c3");
-        std::fs::create_dir_all(&project)?;
-        std::fs::write(
-            project.join("project.toml"),
-            "name = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n",
-        )?;
-        let found = super::root_from(&project, true);
+            .join(format!("home-discovery-{}", std::process::id()));
+        let within = root.join("projects/a1b2c3");
+        std::fs::create_dir_all(within.join("docs/agents"))?;
+        std::fs::write(within.join("docs/agents/flow.toml"), "")?;
+        std::fs::write(within.join("project.toml"), "")?;
+        let before = super::root_from(&within);
+        std::fs::write(root.join("home.toml"), "")?;
+        let found = super::root_from(&within);
         std::fs::remove_dir_all(&root)?;
-        assert_eq!(found, Some(root));
-        Ok(())
-    }
-
-    #[test]
-    fn invalid_project_configuration_is_found_for_diagnostics()
-    -> std::io::Result<()> {
-        let root = std::env::temp_dir()
-            .join(format!("home-invalid-discovery-{}", std::process::id()));
-        let project = root.join("projects/a1b2c3");
-        std::fs::create_dir_all(&project)?;
-        std::fs::write(project.join("project.toml"), "invalid configuration")?;
-        let found = super::root_from(&project, true);
-        std::fs::remove_dir_all(&root)?;
+        assert_eq!(before, None);
         assert_eq!(found, Some(root));
         Ok(())
     }

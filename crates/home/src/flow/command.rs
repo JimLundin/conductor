@@ -10,7 +10,6 @@ use crate::issue::{
 use crate::{IssueId, IssueKey, ProjectId, UnixMillis, UnixSecs};
 use serde::{Deserialize, Serialize};
 
-use super::PATH;
 use super::check::{canvases, check, listed, of_issue, unavailable};
 use super::eval::Move;
 use super::graph::branch_of;
@@ -369,9 +368,7 @@ impl Outcome {
 #[must_use]
 pub fn homeless() -> (String, u8) {
     (
-        refusal(&format!(
-            "no home here: no folder above holds {HOME_FILE} or {PATH}"
-        )),
+        refusal(&format!("no home here: no folder above holds {HOME_FILE}")),
         2,
     )
 }

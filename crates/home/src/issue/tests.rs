@@ -51,16 +51,14 @@ fn snapshot_with(files: &[File], selection: &str) -> Snapshot {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        configuration: crate::configuration::Configuration::Folders {
-            flow: Ok(text(include_str!("../flow/test-flow.toml"))),
-            projects: Vec::from([(
-                project().to_string(),
-                Ok(format!(
-                    "name = \"conductor\"\ntitle = \"Conductor\"\n\
+        configuration: crate::configuration::Configuration::home_file(Ok(
+            format!(
+                "{}\n[projects.{}]\nname = \"conductor\"\ntitle = \"Conductor\"\n\
                  root = \"e22b7f7b2976650400965d4147ba771675f96076\"\n{selection}",
-                )),
-            )]),
-        },
+                text(include_str!("../flow/test-flow.toml")),
+                project(),
+            ),
+        )),
         issues: files.to_vec(),
         unread: Vec::new(),
     })
@@ -485,9 +483,8 @@ fn an_item_is_checked_and_removed_by_its_place() -> Result<(), String> {
 fn an_issue_id_its_file_and_its_status_must_agree() {
     assert_eq!(id_id().to_string(), "00000001");
     assert_eq!(
-        crate::layout::Layout::Folders
-            .issue_file(&project(), &id_id().to_string()),
-        "projects/7r5n23/issues/00000001.md"
+        crate::layout::issue_file(&project(), &id_id().to_string()),
+        "issues/7r5n23/00000001.md"
     );
     assert_eq!(
         decoded(&File {
@@ -745,7 +742,10 @@ fn a_configured_tracker_refuses_local_creates_edits_and_previously_pending_repla
 -> Result<(), HomeRefusal> {
     let tracked = snapshot_with(
         &[issue_file()],
-        "[backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\n",
+        &format!(
+            "[projects.{}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\n",
+            project()
+        ),
     );
     let access = context(&tracked, EditId(1));
     let change = retitling("Direct edit");
@@ -1757,15 +1757,11 @@ mod as_the_command_line {
             unavailable: Vec::new(),
             observed_at: None,
             issuers: crate::tracker::Issuers::default(),
-            configuration: crate::configuration::Configuration::Folders {
-                flow: Ok(String::from(FLOW)),
-                projects: Vec::from([(
-                    String::from(FOLDER),
-                    Ok(String::from(
-                        "name = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
-                    )),
-                )]),
-            },
+            configuration: crate::configuration::Configuration::home_file(Ok(
+                format!(
+                    "{FLOW}\n[projects.{FOLDER}]\nname = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
+                ),
+            )),
             issues: Vec::from([
                 issue(
                     SPEC,

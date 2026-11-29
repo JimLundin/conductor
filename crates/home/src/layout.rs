@@ -12,84 +12,46 @@ pub const ISSUES: &str = "issues";
 
 pub const PROJECTS: &str = "projects";
 
-pub const PROJECT_FILE: &str = "project.toml";
+pub const RETIRED: [&str; 2] = ["docs/agents/flow.toml", "projects/"];
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Layout {
-    HomeFile,
-    #[default]
-    Folders,
-}
-
-impl Layout {
-    #[must_use]
-    pub const fn of(home_file: bool) -> Self {
-        if home_file {
-            Self::HomeFile
-        } else {
-            Self::Folders
-        }
-    }
-
-    #[must_use]
-    pub const fn configuration(self) -> &'static str {
-        match self {
-            Self::HomeFile => HOME_FILE,
-            Self::Folders => "projects/",
-        }
-    }
-
-    #[must_use]
-    pub fn project(self, id: &str) -> String {
-        match self {
-            Self::HomeFile => format!("{HOME_FILE} [{PROJECTS}.{id}]"),
-            Self::Folders => format!("{PROJECTS}/{id}"),
-        }
-    }
-
-    #[must_use]
-    pub const fn issue_folders(self) -> &'static str {
-        match self {
-            Self::HomeFile => ISSUES,
-            Self::Folders => PROJECTS,
-        }
-    }
-
-    #[must_use]
-    pub fn issues(self, of: &ProjectId) -> String {
-        match self {
-            Self::HomeFile => format!("{ISSUES}/{of}"),
-            Self::Folders => format!("{PROJECTS}/{of}/{ISSUES}"),
-        }
-    }
-
-    #[must_use]
-    pub fn issue_file(self, of: &ProjectId, stem: &str) -> String {
-        format!("{}/{stem}.md", self.issues(of))
-    }
-
-    #[must_use]
-    pub fn issue_files(
-        self,
-        of: &ProjectId,
-        mut names: Vec<String>,
-    ) -> Vec<IssueLocation> {
-        names.sort();
-        names
-            .iter()
-            .filter_map(|name| issue_stem(name))
-            .map(|stem| IssueLocation {
-                project: *of,
-                stem: String::from(stem),
-                path: self.issue_file(of, stem),
-            })
-            .collect()
-    }
+#[must_use]
+pub fn retired(path: &str) -> String {
+    format!(
+        "{path}: retired by {HOME_FILE}; move what it holds into \
+         {HOME_FILE} and {ISSUES}/<id>/, then delete it"
+    )
 }
 
 #[must_use]
-pub fn project_file(folder: &str) -> String {
-    format!("{PROJECTS}/{folder}/{PROJECT_FILE}")
+pub fn project(id: &str) -> String {
+    format!("{HOME_FILE} [{PROJECTS}.{id}]")
+}
+
+#[must_use]
+pub fn issues(of: &ProjectId) -> String {
+    format!("{ISSUES}/{of}")
+}
+
+#[must_use]
+pub fn issue_file(of: &ProjectId, stem: &str) -> String {
+    format!("{}/{stem}.md", issues(of))
+}
+
+#[must_use]
+pub fn issue_files(
+    of: &ProjectId,
+    mut names: Vec<String>,
+) -> Vec<IssueLocation> {
+    names.sort();
+    names
+        .iter()
+        .filter_map(|name| issue_stem(name))
+        .map(|stem| IssueLocation {
+            project: *of,
+            stem: String::from(stem),
+            path: issue_file(of, stem),
+        })
+        .collect()
 }
 
 #[must_use]

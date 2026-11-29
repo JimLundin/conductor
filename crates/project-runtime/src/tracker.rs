@@ -215,13 +215,12 @@ impl Trackers {
         match self.selected(change.observation.project())? {
             Selected::Markdown => {
                 let file = home.encode(change)?;
-                let layout = home.snapshot.layout();
-                let path = root.join(file.path(layout));
-                std::fs::create_dir_all(root.join(file.folder(layout)))
+                let path = root.join(file.path());
+                std::fs::create_dir_all(root.join(file.folder()))
                     .and_then(|()| std::fs::write(&path, &file.text))
                     .map_err(|err| format!("{}: {err}", path.display()))?;
                 Ok(Written {
-                    file: Some(file.path(layout)),
+                    file: Some(file.path()),
                     id: change.observation.id().clone(),
                 })
             }
@@ -239,9 +238,7 @@ impl Trackers {
         change: &Change,
     ) -> Result<Vec<String>, String> {
         match self.selected(change.observation.project())? {
-            Selected::Markdown => Ok(Vec::from([home
-                .encode(change)?
-                .path(home.snapshot.layout())])),
+            Selected::Markdown => Ok(Vec::from([home.encode(change)?.path()])),
             Selected::Configured(_) => Ok(Vec::new()),
             Selected::Unbuilt(reason) => Err(reason.clone()),
         }

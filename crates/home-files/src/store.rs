@@ -6,7 +6,7 @@ use home::canvas::{
     Broken, CanvasEntry, CanvasFile, CanvasKey, CanvasName, Held, Stray,
     StrayReason,
 };
-use home::layout::Layout;
+use home::layout;
 use home::{IssueId, ProjectId};
 use home_store::{CanvasStore, Putting, StoreError, Wrote};
 
@@ -28,24 +28,20 @@ impl FolderStore {
         Self { root }
     }
 
-    fn layout(&self) -> Layout {
-        crate::layout(&self.root)
+    fn issue(project: ProjectId, issue: &IssueId) -> String {
+        format!("{}/{}", layout::issues(&project), segment(issue))
     }
 
-    fn issue(&self, project: ProjectId, issue: &IssueId) -> String {
-        format!("{}/{}", self.layout().issues(&project), segment(issue))
-    }
-
-    fn place(&self, key: &CanvasKey) -> String {
+    fn place(key: &CanvasKey) -> String {
         format!(
             "{}/{}{SUFFIX}",
-            self.issue(key.project, &key.issue),
+            Self::issue(key.project, &key.issue),
             key.name
         )
     }
 
     fn path(&self, key: &CanvasKey) -> PathBuf {
-        self.root.join(self.place(key))
+        self.root.join(Self::place(key))
     }
 
     fn found(&self, folder: &str) -> Result<Vec<Found>, StoreError> {
@@ -75,7 +71,7 @@ impl FolderStore {
         project: ProjectId,
         issue: &IssueId,
     ) -> Result<Held<CanvasName>, StoreError> {
-        let folder = self.issue(project, issue);
+        let folder = Self::issue(project, issue);
         let mut held = Held::default();
         for found in self.found(&folder)? {
             let named = found
@@ -99,7 +95,7 @@ impl FolderStore {
     }
 
     fn keys(&self, project: ProjectId) -> Result<Held<CanvasKey>, StoreError> {
-        let folder = self.layout().issues(&project);
+        let folder = layout::issues(&project);
         let mut held = Held::default();
         for found in self.found(&folder)?.into_iter().filter(|f| f.folder) {
             let Some(issue) =
@@ -158,7 +154,7 @@ impl CanvasStore for FolderStore {
     fn all(&self) -> Result<Held<CanvasKey>, StoreError> {
         let mut held = Held::default();
         for project in self
-            .found(self.layout().issue_folders())?
+            .found(layout::ISSUES)?
             .iter()
             .filter(|found| found.folder)
             .filter_map(|found| ProjectId::parse(&found.name))
@@ -233,18 +229,18 @@ impl CanvasStore for FolderStore {
         Box::pin(async move {
             let path = self.path(key);
             fs::create_dir_all(
-                self.root.join(self.issue(key.project, &key.issue)),
+                self.root.join(Self::issue(key.project, &key.issue)),
             )
             .and_then(|()| fs::write(&path, file.encode()))
             .map(|()| Wrote {
-                home_file: Some(self.place(key)),
+                home_file: Some(Self::place(key)),
             })
             .map_err(|error| unavailable(&path, &error))
         })
     }
 
     fn touches(&self, key: &CanvasKey) -> Vec<String> {
-        Vec::from([self.place(key)])
+        Vec::from([Self::place(key)])
     }
 }
 
@@ -314,7 +310,7 @@ mod tests {
 
     fn spoiled(root: &std::path::Path, key: &CanvasKey) {
         let folder = root
-            .join(layout::Layout::Folders.issues(&key.project))
+            .join(layout::issues(&key.project))
             .join(super::segment(&key.issue));
         let made = fs::create_dir_all(&folder).and_then(|()| {
             fs::write(folder.join(format!("{}.json", key.name)), "{}")
@@ -327,7 +323,7 @@ mod tests {
             Plant::Folder { project, issue } => (
                 format!(
                     "{}/{}/notes.json",
-                    layout::Layout::Folders.issues(project),
+                    layout::issues(project),
                     super::segment(issue)
                 ),
                 None,
@@ -335,18 +331,14 @@ mod tests {
             Plant::Unnamed { project, issue } => (
                 format!(
                     "{}/{}",
-                    layout::Layout::Folders.issues(project),
+                    layout::issues(project),
                     super::segment(issue)
                 ),
                 Some(String::from("Bad Name.json")),
             ),
-            Plant::NotAnIssue(project) => (
-                format!(
-                    "{}/not an issue",
-                    layout::Layout::Folders.issues(project)
-                ),
-                None,
-            ),
+            Plant::NotAnIssue(project) => {
+                (format!("{}/not an issue", layout::issues(project)), None)
+            }
         };
         let made = fs::create_dir_all(root.join(&folder)).and_then(|()| {
             file.as_ref().map_or(Ok(()), |named| {
@@ -376,12 +368,10 @@ mod tests {
             .await?;
         assert_eq!(
             wrote.home_file.as_deref(),
-            Some("projects/a1b2c3/issues/0v29xv1q/design-tree.json")
+            Some("issues/a1b2c3/0v29xv1q/design-tree.json")
         );
         let kept = fs::read_to_string(
-            scratch
-                .0
-                .join("projects/a1b2c3/issues/0v29xv1q/design-tree.json"),
+            scratch.0.join("issues/a1b2c3/0v29xv1q/design-tree.json"),
         )?;
         assert_eq!(CanvasFile::parse(&kept), Ok(file));
         Ok(())
@@ -395,7 +385,7 @@ mod tests {
         assert_eq!(
             store.touches(&key("design-tree")?),
             Vec::from([String::from(
-                "projects/a1b2c3/issues/0v29xv1q/design-tree.json"
+                "issues/a1b2c3/0v29xv1q/design-tree.json"
             )])
         );
         assert!(!scratch.0.exists());
@@ -437,7 +427,7 @@ mod tests {
         assert!(
             scratch
                 .0
-                .join("projects/a1b2c3/issues/%2E%2E%2F42/plan.json")
+                .join("issues/a1b2c3/%2E%2E%2F42/plan.json")
                 .is_file()
         );
         assert_eq!(store.get(&key)?, Some(file));
@@ -448,7 +438,7 @@ mod tests {
     fn a_kept_file_that_isnt_a_canvas_is_refused_as_invalid_under_its_key()
     -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("canvas-invalid");
-        let folder = scratch.0.join("projects/a1b2c3/issues/0v29xv1q");
+        let folder = scratch.0.join("issues/a1b2c3/0v29xv1q");
         fs::create_dir_all(&folder)?;
         fs::write(folder.join("design.json"), "{}")?;
         let store = FolderStore::new(scratch.0.clone());
@@ -464,9 +454,8 @@ mod tests {
     fn a_folder_the_store_cant_read_is_unavailable_not_empty()
     -> Result<(), Box<dyn std::error::Error>> {
         let scratch = Scratch::new("canvas-unreadable");
-        let issues = scratch.0.join("projects/a1b2c3/issues");
-        fs::create_dir_all(issues.parent().ok_or("parent")?)?;
-        fs::write(&issues, "not a folder")?;
+        fs::create_dir_all(&scratch.0)?;
+        fs::write(scratch.0.join("issues"), "not a folder")?;
         let store = FolderStore::new(scratch.0.clone());
         let key = key("design")?;
         assert!(matches!(

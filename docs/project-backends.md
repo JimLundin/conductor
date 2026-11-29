@@ -1,17 +1,17 @@
 # Project backend configuration
 
-A project's `project.toml` selects version control, issue tracking and
-repository hosting independently. Omitting a selection configures no
-backend for that work. The project's existing `remote` still describes
-where its checkout can be cloned; it does not select an issue tracker or
-hosting service.
+A project's `[projects.<id>]` table in the home's `home.toml` selects
+version control, issue tracking and repository hosting independently.
+Omitting a selection configures no backend for that work. The project's
+existing `remote` still describes where its checkout can be cloned; it
+does not select an issue tracker or hosting service.
 
 ```toml
-[backends.version_control]
+[projects.a1b2c3.backends.version_control]
 adapter = "git2"
 resource = "/projects/local"
 
-[backends.tracker]
+[projects.a1b2c3.backends.tracker]
 adapter = "github"
 resource = "team/issues"
 credential = "fleet/github-issues"
@@ -19,7 +19,7 @@ options = '''
 namespace = "work/"
 '''
 
-[backends.hosting]
+[projects.a1b2c3.backends.hosting]
 adapter = "github"
 resource = "team/builds"
 credential = "fleet/github-builds"

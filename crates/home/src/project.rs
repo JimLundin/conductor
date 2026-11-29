@@ -4,7 +4,7 @@ use serde::Deserialize;
 use toml::Value;
 
 use crate::flow::Board;
-use crate::layout::{Layout, PROJECT_FILE};
+use crate::layout;
 use crate::prelude::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,28 +41,9 @@ pub struct Listing {
 }
 
 #[must_use]
-pub fn listed(folders: Vec<(String, Result<String, String>)>) -> Listing {
-    let layout = Layout::Folders;
-    unique(
-        layout,
-        folders
-            .into_iter()
-            .map(|(folder, text)| {
-                text.and_then(|read| parse(&folder, &read))
-                    .map_err(|problem| {
-                        format!("{}: {problem}", layout.project(&folder))
-                    })
-            })
-            .collect(),
-    )
-}
-
-#[must_use]
 pub fn tabled(tables: Vec<(String, Value)>) -> Listing {
-    let layout = Layout::HomeFile;
     let mut boards = Vec::new();
     let mut listing = unique(
-        layout,
         tables
             .into_iter()
             .map(|(key, value)| {
@@ -72,7 +53,7 @@ pub fn tabled(tables: Vec<(String, Value)>) -> Listing {
                         project
                     })
                     .map_err(|problem| {
-                        format!("{}: {problem}", layout.project(&key))
+                        format!("{}: {problem}", layout::project(&key))
                     })
             })
             .collect(),
@@ -87,7 +68,7 @@ pub fn tabled(tables: Vec<(String, Value)>) -> Listing {
     listing
 }
 
-fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
+fn unique(read: Vec<Result<Project, String>>) -> Listing {
     let (mut projects, mut problems): (Vec<Project>, Vec<String>) =
         read.into_iter().fold(
             (Vec::new(), Vec::new()),
@@ -111,7 +92,7 @@ fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
     problems.extend(shared.iter().map(|project| {
         format!(
             "{}: another project is also called {:?}",
-            layout.project(&project.id.to_string()),
+            layout::project(&project.id.to_string()),
             project.name
         )
     }));
@@ -122,18 +103,10 @@ fn unique(layout: Layout, read: Vec<Result<Project, String>>) -> Listing {
     }
 }
 
-pub fn parse(folder: &str, text: &str) -> Result<Project, String> {
-    let id = ProjectId::parse(folder).ok_or_else(|| {
-        String::from(
-            "the folder's name is not a project id of 6 base 32 digits",
-        )
-    })?;
-    let file = toml::from_str::<File>(text)
-        .map_err(|err| format!("{PROJECT_FILE}: {err}"))?;
-    file.backends
-        .validate()
-        .map_err(|problem| format!("{PROJECT_FILE}: {problem:?}"))?;
-    project(id, file)
+pub fn read(key: &str, text: &str) -> Result<Project, String> {
+    let read = toml::from_str::<toml::Table>(text)
+        .map_err(|err| err.to_string().trim_end().replace('\n', ", "))?;
+    table(key, Value::Table(read)).map(|(project, _)| project)
 }
 
 fn table(
@@ -183,21 +156,4 @@ fn commit(root: String) -> Result<String, String> {
     (hex && matches!(root.len(), 40 | 64))
         .then_some(root)
         .ok_or_else(|| String::from("root is not a commit id"))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn invalid_backend_references_are_refused_when_reading_project_configuration()
-     {
-        let text = r#"
-name = "local"
-title = "Local"
-root = "fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5"
-[backends.tracker]
-adapter = ""
-resource = "issues"
-"#;
-        assert!(super::parse("a1b2c3", text).is_err());
-    }
 }

@@ -2,54 +2,39 @@ use alloc::string::ToString;
 use toml::{Table, Value};
 
 use crate::flow::Flow;
-use crate::layout::{HOME_FILE, Layout, PROJECTS};
+use crate::layout::{self, HOME_FILE, PROJECTS};
 use crate::prelude::*;
 use crate::project::{self, Listing};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Configuration {
-    HomeFile(Result<String, String>),
-    Folders {
-        flow: Result<String, String>,
-        projects: Vec<(String, Result<String, String>)>,
-    },
+pub struct Configuration {
+    pub home_file: Result<String, String>,
+    pub retired: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Configured {
-    pub layout: Layout,
     pub flow: Result<Flow, String>,
     pub projects: Listing,
 }
 
 impl Configuration {
     #[must_use]
-    pub const fn layout(&self) -> Layout {
-        match self {
-            Self::HomeFile(_) => Layout::HomeFile,
-            Self::Folders { .. } => Layout::Folders,
+    pub const fn home_file(text: Result<String, String>) -> Self {
+        Self {
+            home_file: text,
+            retired: Vec::new(),
         }
     }
 
     #[must_use]
     pub fn read(self) -> Configured {
-        match self {
-            Self::HomeFile(text) => home_file(text),
-            Self::Folders { flow, projects } => folders(flow, projects),
-        }
-    }
-}
-
-fn folders(
-    flow: Result<String, String>,
-    projects: Vec<(String, Result<String, String>)>,
-) -> Configured {
-    Configured {
-        layout: Layout::Folders,
-        flow: flow
-            .and_then(|text| crate::flow::load(&text))
-            .map_err(|problem| format!("{}: {problem}", crate::flow::PATH)),
-        projects: project::listed(projects),
+        let mut configured = home_file(self.home_file);
+        configured
+            .projects
+            .problems
+            .extend(self.retired.iter().map(|path| layout::retired(path)));
+        configured
     }
 }
 
@@ -68,7 +53,6 @@ fn home_file(text: Result<String, String>) -> Configured {
         Err(problem) => (Err(problem), Listing::default()),
     };
     Configured {
-        layout: Layout::HomeFile,
         flow: flow.map_err(|problem| format!("{HOME_FILE}: {problem}")),
         projects,
     }

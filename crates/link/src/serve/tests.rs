@@ -504,22 +504,14 @@ fn unshared(
 }
 
 fn github_home(root: &std::path::Path) -> Result<(), String> {
-    let project = root.join("projects/hyn162");
-    std::fs::create_dir_all(&project)
-        .and_then(|()| std::fs::create_dir_all(root.join("docs/agents")))
-        .and_then(|()| {
-            std::fs::write(
-                root.join("docs/agents/flow.toml"),
-                include_str!("../../../home/src/flow/test-flow.toml"),
-            )
-        })
-        .and_then(|()| {
-            std::fs::write(
-                project.join("project.toml"),
-                "name = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
-            )
-        })
-        .map_err(|error| error.to_string())
+    std::fs::write(
+        root.join("home.toml"),
+        format!(
+            "{}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\n",
+            include_str!("../../../home/src/flow/test-flow.toml"),
+        ),
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[test]

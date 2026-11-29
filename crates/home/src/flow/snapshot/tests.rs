@@ -29,21 +29,19 @@ fn inputs(flow: Result<&str, &str>) -> Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        configuration: crate::configuration::Configuration::Folders {
-            flow: flow.map(String::from).map_err(String::from),
-            projects: Vec::from([
-                (
-                    String::from(FOLDER),
-                    Ok(String::from(
-                        "name = \"home\"\ntitle = \"Home\"\n\
-                     root = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
-                    )),
-                ),
-                (String::from("Bad"), Ok(String::new())),
-            ]),
-        },
+        configuration: crate::configuration::Configuration::home_file(
+            flow.map(|text| {
+                format!(
+                    "{text}\n[projects.{FOLDER}]\nname = \"home\"\n\
+                     title = \"Home\"\n\
+                     root = \"e22b7f7b2976650400965d4147ba771675f96076\"\n\
+                     [projects.Bad]\n"
+                )
+            })
+            .map_err(String::from),
+        ),
         issues: Vec::from([task("open")]),
-        unread: Vec::from([String::from("projects/x/issues/y.md: denied")]),
+        unread: Vec::from([String::from("issues/x/y.md: denied")]),
     }
 }
 
@@ -69,8 +67,8 @@ fn a_home_reads_its_projects_and_issues_and_says_what_it_could_not_read() {
     assert_eq!(
         home.problems(),
         [
-            "projects/Bad: the folder's name is not a project id of 6 base 32 digits",
-            "projects/x/issues/y.md: denied",
+            "home.toml [projects.Bad]: the table's key is not a project id of 6 base 32 digits",
+            "issues/x/y.md: denied",
         ]
     );
 }
@@ -78,11 +76,11 @@ fn a_home_reads_its_projects_and_issues_and_says_what_it_could_not_read() {
 #[test]
 fn a_flow_that_does_not_load_reads_no_issues_and_says_where_it_is() {
     let home = crate::issue::storage::snapshot(inputs(Err("not found")));
-    assert_eq!(home.flow(), Err("docs/agents/flow.toml: not found"));
+    assert_eq!(home.flow(), Err("home.toml: not found"));
     assert_eq!(statuses(&home), Vec::<&str>::new());
     assert_eq!(
         home.problems().first().map(String::as_str),
-        Some("docs/agents/flow.toml: not found")
+        Some("home.toml: not found")
     );
 }
 

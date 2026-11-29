@@ -7,7 +7,7 @@ use crate::{
 };
 
 use crate::checkout::{Root, candidates, clone_paths, matched};
-use crate::project::{Listing, Project, listed, parse};
+use crate::project::{Listing, Project, read as parse, tabled};
 use crate::sync::{Git, Sync, next};
 use crate::{Found, Stored, cloned, first_checkout, remote_of, view};
 use vcs::{discovery::Probe, remote::normal};
@@ -63,7 +63,7 @@ fn probe(path: &str, roots: &[&str], remote: Option<&str>) -> Probe {
 }
 
 #[test]
-fn a_project_toml_gives_every_field_and_skips_ones_it_doesnt_know() {
+fn a_project_table_gives_every_field_and_skips_ones_it_doesnt_know() {
     let folder = "7r5n23";
     let text = format!(
         "name = \"conductor\"\ntitle = \"Conductor\"\nremote = \"{REMOTE}\"\n\
@@ -91,7 +91,7 @@ fn a_project_toml_gives_every_field_and_skips_ones_it_doesnt_know() {
 }
 
 #[test]
-fn a_project_toml_that_wont_do_says_why() {
+fn a_project_table_that_wont_do_says_why() {
     let fields = |root: &str| {
         format!("name = \"x\"\ntitle = \"X\"\nroot = \"{root}\"\n")
     };
@@ -108,14 +108,14 @@ fn a_project_toml_that_wont_do_says_why() {
             parse(X, &fields("fc27e50")),
             parse(X, &fields(&"g".repeat(40))),
         ]
-        .map(|parsed| parsed.err().map(|err| first_words(&err))),
+        .map(|parsed| parsed.err().map(|err: String| first_words(&err))),
         [
-            Some(String::from("the folder's name")),
-            Some(String::from("the folder's name")),
-            Some(String::from("the folder's name")),
-            Some(String::from("the folder's name")),
-            Some(String::from("the folder's name")),
-            Some(String::from("project.toml: TOML parse")),
+            Some(String::from("the table's key")),
+            Some(String::from("the table's key")),
+            Some(String::from("the table's key")),
+            Some(String::from("the table's key")),
+            Some(String::from("the table's key")),
+            Some(String::from("missing field `title`")),
             Some(String::from("root is not")),
             Some(String::from("root is not")),
             Some(String::from("root is not")),
@@ -130,20 +130,24 @@ fn first_words(text: &str) -> String {
 }
 
 #[test]
-fn a_listing_is_by_id_and_names_the_folders_that_arent_projects() {
-    let text = |name: &str| {
-        format!("name = \"{name}\"\ntitle = \"{name}\"\nroot = \"{ROOT}\"\n")
+fn a_listing_is_by_id_and_names_the_tables_that_arent_projects() {
+    let table = |key: &str, name: &str| {
+        let text = format!(
+            "name = \"{name}\"\ntitle = \"{name}\"\nroot = \"{ROOT}\"\n"
+        );
+        let read = toml::from_str(&text).unwrap_or_default();
+        (String::from(key), toml::Value::Table(read))
     };
     let Listing {
         projects, problems, ..
-    } = listed(Vec::from([
-        (String::from("zeta00"), Ok(text("zeta"))),
-        (String::from("a1fa00"), Ok(text("alpha"))),
-        (String::from("Bad"), Ok(text("bad"))),
-        (String::from("01m7r5n23kp17wyfj138e0bcnf"), Ok(text("old"))),
-        (String::from("g0ne00"), Err(String::from("no project.toml"))),
-        (String::from("000001"), Ok(text("same"))),
-        (String::from("000002"), Ok(text("same"))),
+    } = tabled(Vec::from([
+        table("zeta00", "zeta"),
+        table("a1fa00", "alpha"),
+        table("Bad", "bad"),
+        table("01m7r5n23kp17wyfj138e0bcnf", "old"),
+        (String::from("g0ne00"), toml::Value::from("no table")),
+        table("000001", "same"),
+        table("000002", "same"),
     ]));
     assert_eq!(
         projects
@@ -155,11 +159,11 @@ fn a_listing_is_by_id_and_names_the_folders_that_arent_projects() {
     assert_eq!(
         problems,
         [
-            "projects/Bad: the folder's name is not a project id of 6 base 32 digits",
-            "projects/01m7r5n23kp17wyfj138e0bcnf: the folder's name is not a project id of 6 base 32 digits",
-            "projects/g0ne00: no project.toml",
-            "projects/000001: another project is also called \"same\"",
-            "projects/000002: another project is also called \"same\"",
+            "home.toml [projects.Bad]: the table's key is not a project id of 6 base 32 digits",
+            "home.toml [projects.01m7r5n23kp17wyfj138e0bcnf]: the table's key is not a project id of 6 base 32 digits",
+            "home.toml [projects.g0ne00]: invalid type: string \"no table\", expected struct File",
+            "home.toml [projects.000001]: another project is also called \"same\"",
+            "home.toml [projects.000002]: another project is also called \"same\"",
         ]
     );
 }

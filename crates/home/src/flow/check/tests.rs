@@ -11,16 +11,9 @@ const ROOT: &str = "e22b7f7b2976650400965d4147ba771675f96076";
 const SPEC: &str = "0tm7zt00";
 const REVIEW: &str = "0tm7zx0c";
 
-fn project(
-    folder: &str,
-    name: &str,
-    provides: &str,
-) -> (String, Result<String, String>) {
-    (
-        String::from(folder),
-        Ok(format!(
-            "name = \"{name}\"\ntitle = \"{name}\"\nroot = \"{ROOT}\"\nprovides = [{provides}]\n"
-        )),
+fn project(id: &str, name: &str, provides: &str) -> String {
+    format!(
+        "[projects.{id}]\nname = \"{name}\"\ntitle = \"{name}\"\nroot = \"{ROOT}\"\nprovides = [{provides}]\n"
     )
 }
 
@@ -33,26 +26,17 @@ fn issue(id: &str, front: &str, body: &str) -> File {
 }
 
 fn inputs(flow: &str, review_status: &str) -> Inputs {
-    inputs_with(
-        flow,
-        review_status,
-        Vec::from([project("7r5n23", "conductor", "")]),
-    )
+    inputs_with(flow, review_status, &[project("7r5n23", "conductor", "")])
 }
 
-fn inputs_with(
-    flow: &str,
-    review_status: &str,
-    projects: Vec<(String, Result<String, String>)>,
-) -> Inputs {
+fn inputs_with(flow: &str, review_status: &str, projects: &[String]) -> Inputs {
     Inputs {
         unavailable: Vec::new(),
         observed_at: None,
         issuers: crate::tracker::Issuers::default(),
-        configuration: crate::configuration::Configuration::Folders {
-            flow: Ok(String::from(flow)),
-            projects,
-        },
+        configuration: crate::configuration::Configuration::home_file(Ok(
+            format!("{flow}\n{}", projects.concat()),
+        )),
         issues: Vec::from([
             issue(
                 SPEC,
@@ -116,11 +100,11 @@ fn structural_problems_fail_the_check() {
     let broken = inputs_with(
         FLOW,
         "in-progress",
-        Vec::from([
+        &[
             project("7r5n23", "conductor", ""),
             project("m800gj", "standards", "\"rust\""),
             project("m80000", "other", "\"rust\""),
-        ]),
+        ],
     );
     let report = check(&broken);
     assert!(report.failed());
@@ -152,9 +136,7 @@ fn a_flow_that_does_not_load_is_the_only_finding() {
     assert!(report.failed());
     assert_eq!(report.findings.len(), 1);
     assert!(report.findings.first().is_some_and(|finding| {
-        finding
-            .message
-            .starts_with("docs/agents/flow.toml: flow: no status")
+        finding.message.starts_with("home.toml: flow: no status")
     }));
 }
 

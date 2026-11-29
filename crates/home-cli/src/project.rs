@@ -129,12 +129,13 @@ mod tests {
             "name = \"local\"\ntitle = \"Local\"\nroot = \"fc27e50efb661d7ef4a45d3edbe0234ff0a6fbd5\"\n{options}"
         );
         home::flow::snapshot::Snapshot::of(home::flow::snapshot::Inputs {
-            layout: home::layout::Layout::Folders,
             flow,
-            projects: home::project::listed(vec![(
-                String::from("a1b2c3"),
-                Ok(project),
-            )]),
+            projects: home::project::Listing {
+                projects: home::project::read("a1b2c3", &project)
+                    .into_iter()
+                    .collect(),
+                ..home::project::Listing::default()
+            },
             issues: Vec::new(),
             unread: Vec::new(),
             issuers: adapters::ISSUERS,

@@ -6,7 +6,7 @@ works *on*.
 
 The issue model below is being replaced by the home's flow: kinds,
 statuses, stages and rules declared as data in the home's
-`docs/agents/flow.toml`, which the `home` crate interprets. The home's
+`home.toml`, which the `home` crate interprets. The home's
 `docs/adr/0001` and `0002` record why, and its `GLOSSARY.md` defines the
 terms.
 
@@ -43,8 +43,8 @@ by the owner, so it is part of the instance's key.
 | Node | `NodeId` (its public key) | name, relay, ticket | home sync state | fleet config |
 | Harness | `HarnessId` (`claude`, `codex`) | name, pinned version | credential forms | the binary (plugin data) |
 | Instance | (node, harness, account) | credential, model, CLI path | | a node's store |
-| Project | 6 random base 32 digits | name (unique), title, root commit (unique), remote, profiles | | home `projects/<id>/project.toml` |
-| Issue | 8 base 32 digits: 6 of time, 2 random | project, title, body, status, priority, labels, branch | notes, checklist | home `projects/<project>/issues/<id>.md` |
+| Project | 6 random base 32 digits | name (unique), title, root commit (unique), remote, profiles | | home `home.toml` `[projects.<id>]` |
+| Issue | 8 base 32 digits: 6 of time, 2 random | project, title, body, status, priority, labels, branch | notes, checklist | home `issues/<project>/<id>.md` |
 | Session | (issue, instance) | status, model, effort | workspace, transcript | a node's log |
 
 Two relations carry data of their own and are keyed by what they join:
@@ -104,7 +104,7 @@ are never stored and can't disagree.
 ### 2.5 Lifecycles
 
 ```
-Issue    as the home's flow declares (docs/agents/flow.toml); by role:
+Issue    as the home's flow declares (home.toml); by role:
          idle ─► startable ─► active ─► review ─► terminal
             └───────────────────────────────────► dropped
 Session  starting ─► idle ⇄ running ─► closed ─► removed (with its workspace)
@@ -115,29 +115,26 @@ Session  starting ─► idle ⇄ running ─► closed ─► removed (with its
 The home is the owner's home repository, `JimLundin/home`. Every node keeps
 a clone in `<data>/home-repo`.
 
-- **`home.toml`** at the root, when present, holds the flow, the default
-  board as a top-level `[[status]]` list, and one `[projects.<id>]` table
-  per project with the fields `project.toml` holds. A GitHub project's
+- **`home.toml`** at the root holds the flow, the default board as a
+  top-level `[[status]]` list, and one `[projects.<id>]` table per
+  project: its `name`, `title`, `root` commit, `remote` (absent when local
+  only), `profiles` and `provides`. The table is keyed by the project's
+  id, so renaming a project changes only its `name`. A GitHub project's
   `[projects.<id>.backends.tracker]` table may also name its `board`. A
   `[[projects.<id>.status]]` list is that project's own board and replaces
   the default one; each status's `colour` is one of GitHub's eight (gray,
   blue, green, yellow, orange, red, pink, purple). The `home` crate checks
   each issue against its own project's board, and `home check` reports a
   board missing a role, a status name listed twice, a colour outside the
-  eight, and an issue whose status isn't on its board. The older
-  `flow.toml` still reads grey, amber and violet, as gray, yellow and
-  purple. The Markdown tracker's issues then live in
-  `issues/<id>/<issue>.md`, and `home repos scan` adds new projects to
-  `home.toml`. Without `home.toml`, the home reads the older layout below.
-- **`projects/<id>/project.toml`** describes a project: its `name`,
-  `title`, `root` commit, `remote` (absent when local only) and `profiles`.
-  The folder is named by the project's id, so renaming a project changes
-  only its file. The home never records where a node keeps a copy; a node
-  finds its copy by root commit and remote.
-- **`projects/<id>/issues/<issue>.md`**: one file per issue.
+  eight, and an issue whose status isn't on its board. `home repos scan`
+  adds new projects to `home.toml`. A folder is a home when it holds
+  `home.toml`, and `home check` fails a home that still holds the older
+  `docs/agents/flow.toml` or `projects/`.
+- **`issues/<id>/<issue>.md`**: one file per Markdown tracker issue, with
+  the issue's canvases in `issues/<id>/<issue>/`.
 - **The shared `AGENTS.md`** holds the rules for every session. The
   profiles' checks and configs are a project of their own, `standards`,
-  whose `project.toml` lists the profiles it `provides`.
+  whose table lists the profiles it `provides`.
 - **One file per thing.** Two nodes editing different issues never touch
   the same file.
 - **Append-only where several write.** An issue's notes are a list that
@@ -235,8 +232,8 @@ an item does not write a note or change an issue.
 
 A profile's checks and configs are in `<profile>/` of the project that
 `provides` it, the standards project, and the shared `AGENTS.md` holds
-the rules for every session. A project names its profiles in
-`project.toml`. When a session starts, the node composes its instructions
+the rules for every session. A project names its profiles in its
+`home.toml` table. When a session starts, the node composes its instructions
 from the shared rules, the project's profiles and the project's own
 `AGENTS.md`. The harness plugin says how its CLI takes them, for example an
 appended system prompt or a generated instructions file in the workspace.
@@ -278,7 +275,7 @@ call that started each, a description, its own transcript and status.
   status; an issue shows its checklist, notes and sessions, with *Start a
   session* and *Continue elsewhere*.
 - **Renaming.** Projects and nodes are renamed, a project by an edit of
-  its `project.toml`; a rename changes only the name, never what refers to
+  its `home.toml` table; a rename changes only the name, never what refers to
   it. An instance isn't renamed: it is its account.
 
 ## 8. Build order
@@ -287,7 +284,7 @@ call that started each, a description, its own transcript and status.
 2. The app with several nodes. Done.
 3. The home repository: clone, sync, and projects with their copies. Done
    (architecture §5.4).
-4. Ids instead of names: projects in `projects/<id>/` with a unique name
+4. Ids instead of names: projects keyed by id in `home.toml` with a unique name
    and a title, and instances keyed by their provider's account. Done
    (architecture §5.2, §5.4).
 5. A session's workspace removed with the session, keeping its branch.
