@@ -25,20 +25,22 @@ fn written(
     }
 }
 
-fn field(id: &str, names: &[&str]) -> Value {
+fn field(id: &str, field: &str, names: &[&str]) -> Value {
     let options: Vec<Value> = names
         .iter()
         .map(|name| json!({"id":format!("{id}-{name}"),"name":name,"color":"GRAY","description":""}))
         .collect();
-    json!({"id":id,"options":options})
+    json!({"id":id,"name":field,"options":options})
 }
 
 fn view() -> Exchange {
     graphql(&json!({"data":{"node":{
         "url":"https://github.com/users/owner/projects/3",
-        "field":field("PVTSSF_status", &["open","ready","active","review","done","dropped"]),
-        "stage":field("PVTSSF_stage", &["shape","spec","build"]),
-        "priority":field("PVTSSF_priority", &["low","normal"]),
+        "fields":{"nodes":[
+            field("PVTSSF_status", "Status", &["open","ready","active","review","done","dropped"]),
+            field("PVTSSF_stage", "Stage", &["shape","spec","build"]),
+            field("PVTSSF_priority", "Priority", &["low","normal"])
+        ]},
         "workflows":{"nodes":[]}
     }}}))
 }

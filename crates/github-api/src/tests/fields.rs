@@ -384,7 +384,7 @@ async fn a_kind_with_no_issue_type_of_its_name_makes_access_name_it()
         rest("/repos/owner/work/issues?per_page=1", &json!([])),
         graphql(&json!({"data":{"node":{
             "url":"https://github.com/users/owner/projects/3",
-            "field":null,"stage":null,"priority":null,
+            "fields":{"nodes":[{}]},
             "workflows":{"nodes":[
                 {"name":"Auto-add to project","enabled":true},
                 {"name":"Item reopened","enabled":true}
@@ -432,9 +432,11 @@ async fn board_setup_brings_an_existing_stage_field_in_line_with_the_flows_stage
     let (url, served) = exchanges(vec![
         graphql(&json!({"data":{"node":{
             "url":"https://github.com/users/owner/projects/3",
-            "field":{"id":"PVTSSF_status","options":status},
-            "stage":{"id":"PVTSSF_stage","options":stage},
-            "priority":{"id":"PVTSSF_priority","options":priority},
+            "fields":{"nodes":[
+                {"id":"PVTSSF_status","name":"Status","options":status},
+                {"id":"PVTSSF_stage","name":"Stage","options":stage},
+                {"id":"PVTSSF_priority","name":"Priority","options":priority}
+            ]},
             "workflows":{"nodes":[]}
         }}})),
         graphql(&json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_stage"}}}})),
