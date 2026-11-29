@@ -1336,6 +1336,7 @@ fn home_with(checkouts: &[&str]) -> Home {
             cloning: home::Cloning::Idle,
             issues: Vec::new(),
             milestones: Vec::new(),
+            milestones_failure: None,
         }]),
     }
 }

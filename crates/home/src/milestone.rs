@@ -6,12 +6,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, Serializer};
 use toml::Value;
 
-use crate::flow::Flow;
-use crate::issue::Issue;
 use crate::issue::body::Body;
 use crate::issue::document::Document;
 use crate::prelude::*;
-use crate::{ProjectId, Slug, UnixSecs};
+use crate::{Slug, UnixSecs};
 
 pub mod membership;
 
@@ -26,9 +24,10 @@ pub const CLOSE: &str = "home milestone close <project> <title> <reason>...";
 const STATE: &str = "state";
 const DUE: &str = "due";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Milestone {
     pub title: String,
+    #[schemars(with = "Option<String>")]
     pub due: Option<Due>,
     pub state: State,
     pub description: String,
@@ -53,7 +52,8 @@ impl State {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub struct Due {
     year: u16,
     month: u8,
@@ -92,13 +92,21 @@ impl fmt::Display for Due {
     }
 }
 
+impl TryFrom<String> for Due {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::parse(&text).ok_or("a due date is a YYYY-MM-DD date")
+    }
+}
+
 impl Serialize for Due {
     fn serialize<S: Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
         out.collect_str(self)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
     pub key: String,
     pub milestone: Milestone,
@@ -109,7 +117,8 @@ pub struct Listing {
     pub milestones: Vec<Entry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "MilestoneEntry")]
 pub struct Entry {
     #[serde(flatten)]
     pub milestone: Milestone,
@@ -139,38 +148,10 @@ impl Listing {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "MilestoneProgress")]
-pub struct Progress {
-    pub title: String,
-    pub due: Option<String>,
-    pub state: State,
-    pub open: u64,
-    pub closed: u64,
-}
-
-#[must_use]
-pub fn progress(
-    records: Vec<Record>,
-    flow: Option<&Flow>,
-    issues: &[Issue],
-    project: ProjectId,
-) -> Vec<Progress> {
-    let tallies = flow.map_or_else(BTreeMap::new, |known| {
-        membership::tallied(known, issues, project)
-    });
-    let count = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-    Listing::of(records, &tallies)
-        .milestones
-        .into_iter()
-        .map(|Entry { milestone, tally }| Progress {
-            title: milestone.title,
-            due: milestone.due.map(|due| due.to_string()),
-            state: milestone.state,
-            open: count(tally.open),
-            closed: count(tally.closed),
-        })
-        .collect()
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Latest {
+    pub records: Vec<Record>,
+    pub failure: Option<String>,
 }
 
 pub fn ordered(records: &mut [Record]) {

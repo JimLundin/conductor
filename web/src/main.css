@@ -249,6 +249,12 @@
     color: var(--muted);
   }
 
+  .milestones-failure {
+    margin: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+    color: var(--alert);
+  }
+
   .milestone-list {
     margin: 0;
     padding: 0;

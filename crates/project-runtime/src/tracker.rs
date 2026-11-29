@@ -12,7 +12,7 @@ use home::issue::storage::ReadHome;
 use home::issue::{
     IssueListing, IssueReading, IssueState, Lookup, ReadFailure, ReadMode,
 };
-use home::milestone::{Milestone, Record, membership};
+use home::milestone::{Latest, Milestone, Record, membership};
 use home::operations::Handle;
 use home::project::Project;
 use home::tracker::{self, Tracker};
@@ -22,6 +22,7 @@ use home_store::{
 };
 
 use crate::issues::IssueCache;
+use crate::milestones::MilestoneCache;
 use crate::operations::Operations;
 use crate::{IssueEdit, IssueTracker, Registration, Registry};
 
@@ -525,6 +526,26 @@ impl Trackers {
                 Ok(configured.milestones.as_ref())
             }
             Selected::Unbuilt(reason) => Err(reason.clone()),
+        }
+    }
+
+    pub async fn latest_milestones(&self, project: ProjectId) -> Latest {
+        let selection = match self.selected.get(&project) {
+            Some(Selected::Configured(configured)) => {
+                configured.backends.tracker.as_ref()
+            }
+            _ => None,
+        };
+        let cache = MilestoneCache::new(&self.data, project, selection);
+        match self.milestones(project).await {
+            Ok(records) => Latest {
+                failure: cache.and_then(|kept| kept.keep(&records)).err(),
+                records,
+            },
+            Err(failure) => Latest {
+                records: cache.and_then(|kept| kept.load()).unwrap_or_default(),
+                failure: Some(failure),
+            },
         }
     }
 
