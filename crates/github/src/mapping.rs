@@ -181,18 +181,17 @@ pub fn logged(
     posted: Vec<crate::log::Posted>,
     flow: &Flow,
     status_set: Option<&str>,
-) {
+) -> Option<Entry> {
     let log = crate::log::read(posted);
-    if let IssueState::Valid { issue, .. } = &mut observation.state {
-        issue.log = log.entries;
-        issue.notes = log.notes;
-        if let Some(at) = status_set
-            && let Some(moved) = moved_by_github(flow, issue, at)
-        {
-            issue.log.push(moved);
-        }
-        observation.completeness.notes = Coverage::Complete;
-    }
+    let IssueState::Valid { issue, .. } = &mut observation.state else {
+        return None;
+    };
+    issue.log = log.entries;
+    issue.notes = log.notes;
+    observation.completeness.notes = Coverage::Complete;
+    let moved = moved_by_github(flow, issue, status_set?)?;
+    issue.log.push(moved.clone());
+    Some(moved)
 }
 
 fn moved_by_github(flow: &Flow, issue: &Issue, at: &str) -> Option<Entry> {

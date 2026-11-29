@@ -12,6 +12,7 @@ layer = "shell"
 vcs = { path = "../vcs" }
 home = { path = "../home" }
 home-store = { path = "../home-store" }
+toml_edit.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt"] }

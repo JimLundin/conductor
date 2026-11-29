@@ -439,11 +439,7 @@ pub fn workflow_report(url: &str, workflows: &[Workflow]) -> String {
     report
 }
 
-pub fn recorded(
-    home_file: &str,
-    project: &str,
-    board: &str,
-) -> Result<String, String> {
+pub fn board_entry(board: &str) -> Result<String, String> {
     if board.is_empty()
         || !board.bytes().all(|byte| {
             byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
@@ -451,26 +447,7 @@ pub fn recorded(
     {
         return Err(format!("{board:?} is not a board id"));
     }
-    let header = format!("[projects.{project}.backends.tracker]");
-    let mut found = false;
-    let mut text = String::with_capacity(home_file.len() + board.len() + 12);
-    for line in home_file.split_inclusive('\n') {
-        text.push_str(line);
-        if !found && line.trim() == header {
-            found = true;
-            if !line.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str("board = \"");
-            text.push_str(board);
-            text.push_str("\"\n");
-        }
-    }
-    if found {
-        Ok(text)
-    } else {
-        Err(format!("home.toml has no {header} table"))
-    }
+    Ok(format!("board = \"{board}\"\n"))
 }
 
 #[cfg(test)]

@@ -36,12 +36,18 @@ pub(super) struct Home {
 
 impl Home {
     pub(super) fn new(tracker: &str, statuses: &str) -> anyhow::Result<Self> {
+        Self::holding(&format!(
+            "[projects.{PROJECT}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/work\"\ncredential = \"host/work\"\n{tracker}{statuses}"
+        ))
+    }
+
+    fn holding(tracker: &str) -> anyhow::Result<Self> {
         use std::os::unix::fs::PermissionsExt as _;
         let catalog = tempfile::tempdir()?;
         std::fs::write(
             catalog.path().join("home.toml"),
             format!(
-                "{FLOW}\n[projects.{PROJECT}]\nname = \"work\"\ntitle = \"Work board\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n\n[projects.{PROJECT}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/work\"\ncredential = \"host/work\"\n{tracker}{statuses}"
+                "{FLOW}\n[projects.{PROJECT}]\nname = \"work\"\ntitle = \"Work board\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n\n{tracker}"
             ),
         )?;
         let data = tempfile::tempdir()?;
@@ -64,6 +70,17 @@ impl Home {
         Ok(std::fs::read_to_string(
             self.catalog.path().join("home.toml"),
         )?)
+    }
+
+    fn recorded_board(&self) -> Result<Option<String>, String> {
+        let configuration = home_files::configuration(
+            self.catalog.path(),
+            home::tracker::Issuers::new(&[github::ISSUER]),
+        );
+        let selected = github::configuration::selected(&configuration, "work")?;
+        Ok(selected
+            .tracker
+            .and_then(|tracker| tracker.selection.board.clone()))
     }
 }
 
@@ -142,26 +159,58 @@ fn option(
     option
 }
 
-#[tokio::test]
-async fn a_project_without_a_board_gets_one_named_after_its_title_with_its_statuses_and_its_id_in_home_toml()
--> anyhow::Result<()> {
-    let home = Home::new("", "")?;
+fn fresh_board_exchanges() -> Vec<Exchange> {
     let fresh = json!([
         {"id":"f75ad846","name":"Todo","color":"GREEN","description":""},
         {"id":"47fc9ee4","name":"In Progress","color":"YELLOW","description":""},
         {"id":"98236657","name":"Done","color":"PURPLE","description":""}
     ]);
-    let (url, served) = exchanges(vec![
+    vec![
         rest("/repos/owner/work", &repository()),
-        graphql(&json!({"data":{"createProjectV2":{"projectV2":{"id":"PVT_new","url":"https://github.com/users/owner/projects/3"}}}})),
-        graphql(&view(&fresh, &json!([{"name":"Item closed","enabled":true}]))),
-        graphql(&json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_status"}}}})),
+        graphql(
+            &json!({"data":{"createProjectV2":{"projectV2":{"id":"PVT_new","url":"https://github.com/users/owner/projects/3"}}}}),
+        ),
+        graphql(&view(
+            &fresh,
+            &json!([{"name":"Item closed","enabled":true}]),
+        )),
+        graphql(
+            &json!({"data":{"updateProjectV2Field":{"projectV2Field":{"id":"PVTSSF_status"}}}}),
+        ),
         graphql(&created_field()),
         graphql(&created_field()),
         rest(OPEN, &open_issues()),
         graphql(&added()),
-    ])
-    .await?;
+    ]
+}
+
+#[tokio::test]
+async fn a_tracker_written_as_an_inline_table_gets_the_new_boards_id()
+-> anyhow::Result<()> {
+    let home = Home::holding(&format!(
+        "[projects.{PROJECT}.backends]\ntracker = {{ adapter = \"github\", resource = \"owner/work\", credential = \"host/work\" }}\n"
+    ))?;
+    let (url, served) = exchanges(fresh_board_exchanges()).await?;
+    let (said, code) =
+        set_up(home.catalog.path(), "work", &home.credentials(), &url)
+            .await
+            .map_err(anyhow::Error::msg)?;
+    served.await??;
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(
+        home.recorded_board()
+            .map_err(anyhow::Error::msg)?
+            .as_deref(),
+        Some("PVT_new")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_project_without_a_board_gets_one_named_after_its_title_with_its_statuses_and_its_id_in_home_toml()
+-> anyhow::Result<()> {
+    let home = Home::new("", "")?;
+    let (url, served) = exchanges(fresh_board_exchanges()).await?;
     let (said, code) =
         set_up(home.catalog.path(), "work", &home.credentials(), &url)
             .await
@@ -208,9 +257,12 @@ async fn a_project_without_a_board_gets_one_named_after_its_title_with_its_statu
         ),
         "{said}"
     );
-    assert!(home.home_file()?.contains(&format!(
-        "[projects.{PROJECT}.backends.tracker]\nboard = \"PVT_new\"\n"
-    )));
+    assert_eq!(
+        home.recorded_board()
+            .map_err(anyhow::Error::msg)?
+            .as_deref(),
+        Some("PVT_new")
+    );
     assert!(said.contains("added 2 open issues"), "{said}");
     assert!(
         said.contains("board workflow Item reopened is off; turn it on at https://github.com/users/owner/projects/3/workflows"),

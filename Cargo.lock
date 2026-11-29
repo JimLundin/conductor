@@ -2068,6 +2068,7 @@ dependencies = [
  "home",
  "home-store",
  "tokio",
+ "toml_edit",
  "vcs",
 ]
 
