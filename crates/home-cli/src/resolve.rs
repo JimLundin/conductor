@@ -8,6 +8,8 @@ use home::flow::resolve::{Missing, Mode, Resolver};
 use home::flow::snapshot::Snapshot;
 use home::issue::storage::ReadHome;
 use home::issue::{Freshness, IssueListing, IssueReading, ReadStatus};
+use home::milestone::Record;
+use home::milestone::membership::Kept;
 use home::{IssueKey, ProjectId};
 use home_files::FolderStore;
 use home_store::CanvasStore;
@@ -181,6 +183,25 @@ impl Trackers {
         })
     }
 
+    pub fn milestones(&self) -> Vec<Kept> {
+        self.loaded
+            .snapshot
+            .projects()
+            .iter()
+            .map(|project| Kept {
+                project: project.id,
+                milestones: self.milestones_of(project.id),
+            })
+            .collect()
+    }
+
+    pub fn milestones_of(
+        &self,
+        project: ProjectId,
+    ) -> Result<Vec<Record>, String> {
+        run(self.trackers.milestones(project))?
+    }
+
     pub async fn listing(
         &self,
         project: ProjectId,
@@ -192,7 +213,10 @@ impl Trackers {
     }
 }
 
-async fn cataloged(trackers: &tracker::Trackers, home: Snapshot) -> Snapshot {
+pub async fn cataloged(
+    trackers: &tracker::Trackers,
+    home: Snapshot,
+) -> Snapshot {
     let mut held = home.clone();
     for project in home.projects() {
         let listing = trackers

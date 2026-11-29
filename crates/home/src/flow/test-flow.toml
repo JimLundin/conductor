@@ -66,14 +66,17 @@ type = "time"
 role = "created"
 
 # Kinds. `sections` are the headings a body is expected to have; a missing
-# one warns. `order` is what the app shows first.
+# one warns. `order` is what the app shows first. Specs and standalone
+# tasks and bugs name a milestone of their project by its title in
+# `milestone`; a spec's children follow their spec and take none.
 [[kind]]
 name = "spec"
 label = "Spec"
 icon = "file-text"
 colour = "blue"
 sections = ["Problem", "Intended design", "Acceptance"]
-order = ["stage", "status", "priority", "labels", "branch"]
+fields = [{ name = "milestone", type = "text" }]
+order = ["stage", "status", "priority", "milestone", "labels", "branch"]
 
 [[kind]]
 name = "task"
@@ -81,7 +84,8 @@ label = "Task"
 icon = "square-check"
 colour = "teal"
 sections = ["What", "Acceptance"]
-order = ["status", "priority", "parent", "blocked_by"]
+fields = [{ name = "milestone", type = "text" }]
+order = ["status", "priority", "milestone", "parent", "blocked_by"]
 
 [[kind]]
 name = "decision"
@@ -107,7 +111,8 @@ label = "Bug"
 icon = "bug"
 colour = "red"
 sections = ["Symptom", "Reproduction", "Fix"]
-order = ["stage", "status", "priority", "parent"]
+fields = [{ name = "milestone", type = "text" }]
+order = ["stage", "status", "priority", "milestone", "parent"]
 
 # Relations. Empty `from` or `to` means any kind; `reverse` names the way
 # back, for traversal and display.

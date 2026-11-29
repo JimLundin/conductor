@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use home::milestone::{self, Asked, Listing};
+use home::milestone::{self, Asked, Listing, membership};
 use home_files::FolderStore;
 use home_store::Wrote;
 use project_runtime::tracker::Trackers;
@@ -16,7 +16,7 @@ async fn answered(
     root: &Path,
     asked: Asked<'_>,
 ) -> Result<(String, u8), String> {
-    let home = home_files::configuration(root, adapters::ISSUERS);
+    let home = home_files::read(root, adapters::ISSUERS).snapshot;
     let project = home.project(asked.project()).ok_or_else(|| {
         home.listing_problems()
             .first()
@@ -35,7 +35,10 @@ async fn answered(
     let held = trackers.milestones(id).await?;
     match asked {
         Asked::List { .. } => {
-            shown(serde_json::to_string_pretty(&Listing::of(held)))
+            let known = crate::resolve::cataloged(&trackers, home).await;
+            let flow = known.flow().map_err(String::from)?;
+            let tallies = membership::tallied(flow, &known.graph().issues, id);
+            shown(serde_json::to_string_pretty(&Listing::of(held, &tallies)))
         }
         Asked::Show { title, .. } => shown(serde_json::to_string_pretty(
             &milestone::named(&name, &held, title)?.milestone,

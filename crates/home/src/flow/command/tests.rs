@@ -2041,6 +2041,7 @@ fn every(canvases: Result<Held<Fetched>, String>) -> Given {
         canvases,
         unavailable: Vec::new(),
         listings: Vec::new(),
+        milestones: Vec::new(),
     })
 }
 
@@ -2132,6 +2133,7 @@ fn check_reports_a_tracker_whose_canvases_it_couldnt_read() {
                 "the tracker of standards: GitHub is unreachable",
             )]),
             listings: Vec::new(),
+            milestones: Vec::new(),
         }),
     );
     assert!(checked.failed);
@@ -2183,6 +2185,7 @@ fn check_reports_each_tracker_issue_that_reads_as_invalid_and_a_listing_it_could
                     listing: Err(String::from("issue cache: locked")),
                 },
             ]),
+            milestones: Vec::new(),
         }),
     );
     assert_eq!(

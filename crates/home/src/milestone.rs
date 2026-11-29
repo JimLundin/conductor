@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::string::ToString;
 use core::fmt;
 
@@ -8,6 +9,10 @@ use crate::issue::body::Body;
 use crate::issue::document::Document;
 use crate::prelude::*;
 use crate::{Slug, UnixSecs};
+
+pub mod membership;
+
+pub use membership::Tally;
 
 pub const LIST: &str = "home milestone list <project>";
 pub const NEW: &str =
@@ -95,17 +100,34 @@ pub struct Record {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Listing {
-    pub milestones: Vec<Milestone>,
+    pub milestones: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Entry {
+    #[serde(flatten)]
+    pub milestone: Milestone,
+    #[serde(flatten)]
+    pub tally: Tally,
 }
 
 impl Listing {
     #[must_use]
-    pub fn of(mut records: Vec<Record>) -> Self {
+    pub fn of(
+        mut records: Vec<Record>,
+        tallies: &BTreeMap<String, Tally>,
+    ) -> Self {
         ordered(&mut records);
         Self {
             milestones: records
                 .into_iter()
-                .map(|record| record.milestone)
+                .map(|record| Entry {
+                    tally: tallies
+                        .get(&record.milestone.title)
+                        .copied()
+                        .unwrap_or_default(),
+                    milestone: record.milestone,
+                })
                 .collect(),
         }
     }

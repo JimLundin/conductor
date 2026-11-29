@@ -577,6 +577,8 @@ fn a_new_milestone_is_a_file_under_its_project_s_milestones_and_lists_from_there
             "due": null,
             "state": "open",
             "description": "",
+            "open": 0,
+            "closed": 0,
         }]})
     );
     assert_eq!(git(root, &["status", "--porcelain"])?, "");
@@ -666,5 +668,183 @@ fn a_milestone_named_by_a_title_the_project_lacks_is_refused_naming_its_mileston
     let (twice, again) = ran(root, &["milestone", "new", "notes", "Beta"])?;
     assert!(!twice, "{again}");
     assert_eq!(again, "home: notes already has a milestone \"Beta\"\n");
+    Ok(())
+}
+
+fn opened_as(root: &Path, args: &[&str]) -> std::io::Result<String> {
+    let said = home(root, args)?;
+    Ok(said
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("wrote notes "))
+        .unwrap_or_default()
+        .to_owned())
+}
+
+fn spec_with_task(root: &Path) -> std::io::Result<(String, String)> {
+    let spec = opened_as(root, &["issue", "new", "notes", "spec", "Tables"])?;
+    let task = opened_as(
+        root,
+        &[
+            "issue",
+            "new",
+            "notes",
+            "task",
+            "Load tables",
+            &format!("parent={spec}"),
+        ],
+    )?;
+    Ok((spec, task))
+}
+
+fn counted(listed: &serde_json::Value) -> Vec<(String, u64, u64)> {
+    listed["milestones"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|milestone| {
+            (
+                milestone["title"].as_str().unwrap_or_default().to_owned(),
+                milestone["open"].as_u64().unwrap_or(u64::MAX),
+                milestone["closed"].as_u64().unwrap_or(u64::MAX),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_spec_s_milestone_counts_the_spec_and_each_of_its_children()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-members", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Alpha"])?;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    let (spec, _task) = spec_with_task(root)?;
+    let done = opened_as(
+        root,
+        &[
+            "issue",
+            "new",
+            "notes",
+            "decision",
+            "Which format",
+            &format!("parent={spec}"),
+        ],
+    )?;
+    home(root, &["issue", "move", "notes", &done, "status", "done"])?;
+    let standalone =
+        opened_as(root, &["issue", "new", "notes", "bug", "Crash"])?;
+
+    home(root, &["issue", "set", "notes", &spec, "milestone=Beta"])?;
+    home(
+        root,
+        &["issue", "set", "notes", &standalone, "milestone=Alpha"],
+    )?;
+
+    assert_eq!(
+        counted(&milestones(root)?),
+        [(String::from("Alpha"), 1, 0), (String::from("Beta"), 2, 1),]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_milestone_the_project_lacks_is_refused_naming_the_project_s_milestones()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-unknown-set", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    home(root, &["milestone", "new", "notes", "Alpha"])?;
+    let (spec, _task) = spec_with_task(root)?;
+
+    let (succeeded, said) =
+        ran(root, &["issue", "set", "notes", &spec, "milestone=Gamma"])?;
+
+    assert!(!succeeded, "{said}");
+    assert_eq!(
+        said,
+        "home: notes has no milestone \"Gamma\"; its milestones are \"Alpha\", \"Beta\"\n"
+    );
+    assert_eq!(counted(&milestones(root)?)[1], (String::from("Beta"), 0, 0));
+    Ok(())
+}
+
+#[test]
+fn a_milestone_on_a_spec_s_task_is_refused_naming_the_spec()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-child", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    let (spec, task) = spec_with_task(root)?;
+
+    let (succeeded, said) =
+        ran(root, &["issue", "set", "notes", &task, "milestone=Beta"])?;
+
+    assert!(!succeeded, "{said}");
+    assert_eq!(
+        said,
+        format!(
+            "home: notes {task} follows the milestone of its spec notes {spec} and takes none of its own\n"
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn check_reports_a_child_s_own_milestone_and_one_the_project_lacks()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-check", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    let (spec, task) = spec_with_task(root)?;
+    for (id, title) in [(&spec, "Gamma"), (&task, "Beta")] {
+        let file = root.join("issues").join(PROJECT).join(format!("{id}.md"));
+        let text = fs::read_to_string(&file)?;
+        let held = text.replacen(
+            "\ncreated = ",
+            &format!("\nmilestone = \"{title}\"\ncreated = "),
+            1,
+        );
+        assert_ne!(held, text, "{text}");
+        fs::write(&file, held)?;
+    }
+
+    let (succeeded, said) = ran(root, &["check"])?;
+
+    assert!(!succeeded, "{said}");
+    assert!(
+        said.contains(&format!(
+            "error  notes {spec}  notes has no milestone \"Gamma\"; its milestones are \"Beta\"\n"
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!(
+            "error  notes {task}  follows the milestone of its spec notes {spec} and takes none of its own\n"
+        )),
+        "{said}"
+    );
+    Ok(())
+}
+
+#[test]
+fn check_warns_of_a_closed_milestone_that_still_has_an_open_issue()
+-> std::io::Result<()> {
+    let scratch = committed_home("milestone-closed", &notes_project())?;
+    let root = &scratch.0;
+    home(root, &["milestone", "new", "notes", "Beta"])?;
+    let (spec, task) = spec_with_task(root)?;
+    home(root, &["issue", "set", "notes", &spec, "milestone=Beta"])?;
+    home(root, &["issue", "move", "notes", &spec, "status", "done"])?;
+    home(root, &["milestone", "close", "notes", "Beta", "Shipped"])?;
+
+    let said = home(root, &["check"])?;
+
+    assert!(
+        said.contains(&format!(
+            "warn   notes milestone \"Beta\"  is closed but notes {task} is still open\n"
+        )),
+        "{said}"
+    );
     Ok(())
 }

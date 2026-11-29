@@ -137,8 +137,13 @@ a clone in `<data>/home-repo`.
   front matter holds the `title`, the `state` (`open` or `closed`) and an
   optional `due` date; its body is the description. `home milestone list`
   prints a project's milestones in the JSON shape every tracker shares,
-  by due date and then by title; a milestone's close reason goes in the
-  commit that closes it.
+  by due date and then by title, each with its open and closed issue
+  counts; a milestone's close reason goes in the commit that closes it. A
+  spec or a standalone task or bug names its milestone by title in the
+  flow's `milestone` field, and a spec's children follow the spec and
+  name none. `home issue set` refuses a milestone the project lacks and a
+  milestone on a spec's child, and `home check` reports both and warns of
+  a closed milestone that still has open issues.
 - **The shared `AGENTS.md`** holds the rules for every session. The
   profiles' checks and configs are a project of their own, `standards`,
   whose table lists the profiles it `provides`.

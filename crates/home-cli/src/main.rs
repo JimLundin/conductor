@@ -90,7 +90,11 @@ fn issues(
                 canvases,
                 unavailable,
                 listings,
+                milestones: trackers.milestones(),
             })
+        }
+        Need::Milestones(project) => {
+            Given::Milestones(trackers.milestones_of(project))
         }
     });
     let resolved = trackers.resolved(

@@ -18,6 +18,7 @@ use super::role::opening;
 use super::snapshot::Snapshot;
 use crate::issue::body::Body;
 use crate::layout::HOME_FILE;
+use crate::milestone::{self, membership};
 use crate::prelude::*;
 
 pub const USAGE: &str = "usage: home <command>, from anywhere in the home
@@ -55,6 +56,8 @@ pub const USAGE: &str = "usage: home <command>, from anywhere in the home
       them. A list's value is comma-separated: blocked_by=<id>,<id>.
       Name another project's issue as <project> <id>, the project by its
       name or id, and quote the pair: parent=\"standards 146\".
+      A spec or a standalone task or bug names a milestone of its project
+      by its title, milestone=\"Beta\"; a spec's children follow the spec.
   home issue note <project> <id> <text>...
       Appends a note to the log.
   home issue body <project> <id> <text>...
@@ -67,7 +70,8 @@ pub const USAGE: &str = "usage: home <command>, from anywhere in the home
       Checks, unchecks or removes the checklist's nth item, from 1.
   home milestone list <project>
       Lists the project's milestones as JSON, by due date and then by
-      title, each with its title, due date, state and description.
+      title, each with its title, due date, state, description and the
+      counts of its open and closed issues, a spec's children among them.
   home milestone new <project> <title> [due=<YYYY-MM-DD>] [--file <path>]
       Opens a milestone of the project, with the file's text as its
       description. Give the title as one argument.
@@ -157,6 +161,9 @@ impl Command {
             Self::CanvasPut { from, .. } => Some(Need::Read(from.clone())),
             Self::CanvasShow(wanted) => Some(Need::Canvases(wanted.clone())),
             Self::Check => Some(Need::Check),
+            Self::Edit(edit) if edit.names_milestone() => {
+                Some(Need::Milestones(edit.key().project))
+            }
             _ => None,
         }
     }
@@ -240,6 +247,7 @@ pub enum Need {
     Read(Source),
     Canvases(Wanted),
     Check,
+    Milestones(ProjectId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,6 +262,7 @@ pub enum Given {
     Text(Result<String, String>),
     Canvases(Result<Held<Fetched>, String>),
     Check(Checked),
+    Milestones(Result<Vec<milestone::Record>, String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -261,6 +270,7 @@ pub struct Checked {
     pub canvases: Result<Held<Fetched>, String>,
     pub unavailable: Vec<String>,
     pub listings: Vec<Listed>,
+    pub milestones: Vec<membership::Kept>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,6 +299,33 @@ pub enum Edit {
 }
 
 impl Edit {
+    #[must_use]
+    pub fn names_milestone(&self) -> bool {
+        self.sets(|field| field == membership::FIELD)
+    }
+
+    fn relates_hierarchy(&self, home: &Snapshot) -> bool {
+        home.flow().is_ok_and(|flow| {
+            self.sets(|field| {
+                flow.relations.iter().any(|relation| {
+                    relation.name == field
+                        && relation.shape == super::Shape::Hierarchy
+                })
+            })
+        })
+    }
+
+    fn sets(&self, wanted: impl Fn(&str) -> bool) -> bool {
+        match self {
+            Self::New { issue, .. } => {
+                issue.fields.iter().any(|(field, _)| wanted(field))
+            }
+            Self::Change { changes, .. } => changes.iter().any(|change| {
+                matches!(change, IssueChange::Set { field, .. } if wanted(field))
+            }),
+        }
+    }
+
     #[must_use]
     pub fn key(&self) -> IssueKey {
         match self {
@@ -805,6 +842,10 @@ pub fn run(
         Some(Ok(reading)) => Some(reading),
         None => None,
     };
+    let held = match &given {
+        Some(Given::Milestones(held)) => Some(held.clone()),
+        _ => None,
+    };
     let edit = match command {
         Command::Usage => return refused(String::from(USAGE)),
         Command::Wrong(reason) => return refused(refusal(&reason)),
@@ -819,6 +860,7 @@ pub fn run(
                     )),
                     unavailable: Vec::new(),
                     listings: Vec::new(),
+                    milestones: Vec::new(),
                 },
             };
             report
@@ -826,6 +868,7 @@ pub fn run(
                 .extend(canvases(home, checked.canvases, resolved));
             report.extend(unavailable(checked.unavailable));
             report.extend(listed(home, &checked.listings));
+            report.extend(membership::findings(home, &checked.milestones));
             return Outcome {
                 output: report.text(),
                 failed: report.failed(),
@@ -861,7 +904,9 @@ pub fn run(
         Ok(reached) => reached,
         Err(reason) => return refused(refusal(&reason)),
     };
-    match plan(&reached, &edit, observed, context) {
+    match plan(&reached, &edit, observed, context).and_then(|planned| {
+        belongs(&reached, &edit, held.as_ref(), &planned).map(|()| planned)
+    }) {
         Ok(Planned {
             change,
             subject,
@@ -882,6 +927,20 @@ pub fn run(
         },
         Err(reason) => refused(refusal(&reason)),
     }
+}
+
+fn belongs(
+    home: &Snapshot,
+    edit: &Edit,
+    held: Option<&Result<Vec<milestone::Record>, String>>,
+    planned: &Planned,
+) -> Result<(), String> {
+    if !edit.names_milestone() && !edit.relates_hierarchy(home) {
+        return Ok(());
+    }
+    let (issue, _) = planned.change.observation.editable()?;
+    let after = home.with(planned.change.observation.clone());
+    membership::refusal(&after, issue, held).map_or(Ok(()), Err)
 }
 
 fn unknown_targets(home: &Snapshot, edit: &Edit) -> BTreeSet<IssueKey> {
