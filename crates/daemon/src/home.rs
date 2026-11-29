@@ -1832,17 +1832,14 @@ mod tests {
         Ok(())
     }
 
-    struct Tracked {
-        held: Memory,
-        reachable: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    }
+    struct Unreachable(Memory);
 
-    impl home_store::CanvasStore for Tracked {
+    impl home_store::CanvasStore for Unreachable {
         fn all(
             &self,
         ) -> Result<home::canvas::Held<CanvasKey>, home_store::StoreError>
         {
-            self.held.all()
+            self.0.all()
         }
 
         fn list(
@@ -1853,14 +1850,14 @@ mod tests {
             home::canvas::Held<Result<CanvasEntry, home::canvas::Broken>>,
             home_store::StoreError,
         > {
-            self.held.list(project, issue)
+            self.0.list(project, issue)
         }
 
         fn get(
             &self,
             key: &CanvasKey,
         ) -> Result<Option<CanvasFile>, home_store::StoreError> {
-            self.held.get(key)
+            self.0.get(key)
         }
 
         fn put<'a>(
@@ -1868,19 +1865,13 @@ mod tests {
             key: &'a CanvasKey,
             file: &'a CanvasFile,
         ) -> home_store::Putting<'a> {
-            self.held.put(key, file)
+            self.0.put(key, file)
         }
     }
 
-    impl home_store::MilestoneStore for Tracked {
-        fn milestones(&self, project: ProjectId) -> home_store::Reading<'_> {
-            if self.reachable.load(std::sync::atomic::Ordering::SeqCst) {
-                self.held.milestones(project)
-            } else {
-                Box::pin(async {
-                    Err(String::from("the tracker is unreachable"))
-                })
-            }
+    impl home_store::MilestoneStore for Unreachable {
+        fn milestones(&self, _: ProjectId) -> home_store::Reading<'_> {
+            Box::pin(async { Err(String::from("the tracker is unreachable")) })
         }
 
         fn open<'a>(
@@ -1889,7 +1880,7 @@ mod tests {
             slug: home::Slug,
             milestone: &'a home::milestone::Milestone,
         ) -> home_store::Keeping<'a> {
-            self.held.open(project, slug, milestone)
+            self.0.open(project, slug, milestone)
         }
 
         fn save<'a>(
@@ -1897,7 +1888,7 @@ mod tests {
             project: ProjectId,
             record: &'a home::milestone::Record,
         ) -> home_store::Keeping<'a> {
-            self.held.save(project, record)
+            self.0.save(project, record)
         }
     }
 
@@ -1914,16 +1905,13 @@ mod tests {
         }
     }
 
-    async fn milestoned(
-        scratch: &Scratch,
-        reachable: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    ) -> Result<
-        (Actor, watch::Receiver<Option<home::Home>>),
-        Box<dyn std::error::Error>,
-    > {
-        use home::milestone::{Due, State};
-        use home_store::MilestoneStore;
+    #[derive(Debug, PartialEq, Eq)]
+    struct Served {
+        milestones: Vec<home::milestone::Entry>,
+        failure: Option<String>,
+    }
 
+    fn write_milestone_home(scratch: &Scratch) -> std::io::Result<()> {
         let clone = super::clone_of(&scratch.0);
         let issues = clone.join("issues").join(PROJECT);
         std::fs::create_dir_all(&issues)?;
@@ -1948,6 +1936,13 @@ mod tests {
                 ),
             )?;
         }
+        Ok(())
+    }
+
+    async fn held_milestones() -> Result<Memory, Box<dyn std::error::Error>> {
+        use home::milestone::{Due, State};
+        use home_store::MilestoneStore;
+
         let project = ProjectId::parse(PROJECT).ok_or("project id")?;
         let mut held = Memory::default();
         held.open(
@@ -1962,34 +1957,36 @@ mod tests {
             &titled("Alpha", Due::parse("2026-12-01"), State::Closed),
         )
         .await?;
+        Ok(held)
+    }
+
+    async fn scanned(
+        scratch: &Scratch,
+        store: home_store::Kept,
+    ) -> Result<Vec<Served>, &'static str> {
         let (shown, watched) = watch::channel(None);
-        let actor = Actor::new(
+        let mut actor = Actor::new(
             Homing {
                 host: String::from("Tests"),
                 data_dir: scratch.0.clone(),
                 remote: Some(String::from("origin")),
                 roots: Vec::new(),
                 user: None,
-                canvases: Box::new(Tracked { held, reachable }),
+                canvases: store,
                 connect: |_, _, _| Err(String::from("no tracker")),
                 issuers: home::tracker::Issuers::default(),
             },
             shown,
         );
-        Ok((actor, watched))
-    }
-
-    fn served_milestones(
-        watched: &watch::Receiver<Option<home::Home>>,
-    ) -> Result<Vec<(Vec<home::milestone::Entry>, Option<String>)>, &'static str>
-    {
-        Ok(watched
-            .borrow()
-            .clone()
-            .ok_or("no home was shown")?
+        actor.scan().await;
+        let home = watched.borrow().clone().ok_or("no home was shown")?;
+        Ok(home
             .projects
             .into_iter()
-            .map(|project| (project.milestones, project.milestones_failure))
+            .map(|project| Served {
+                milestones: project.milestones,
+                failure: project.milestones_failure,
+            })
             .collect())
     }
 
@@ -2015,11 +2012,14 @@ mod tests {
     async fn each_milestone_is_served_in_milestone_order_with_its_issues_counted_from_the_records()
     -> Outcome {
         let scratch = Scratch::new()?;
-        let reachable =
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let (mut actor, watched) = milestoned(&scratch, reachable).await?;
-        actor.scan().await;
-        assert_eq!(served_milestones(&watched)?, [(alpha_and_beta(), None)]);
+        write_milestone_home(&scratch)?;
+        assert_eq!(
+            scanned(&scratch, Box::new(held_milestones().await?)).await?,
+            [Served {
+                milestones: alpha_and_beta(),
+                failure: None,
+            }]
+        );
         Ok(())
     }
 
@@ -2027,19 +2027,14 @@ mod tests {
     async fn an_unreachable_tracker_keeps_the_last_milestones_and_serves_its_failure()
     -> Outcome {
         let scratch = Scratch::new()?;
-        let reachable =
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let (mut actor, watched) =
-            milestoned(&scratch, std::sync::Arc::clone(&reachable)).await?;
-        actor.scan().await;
-        reachable.store(false, std::sync::atomic::Ordering::SeqCst);
-        actor.scan().await;
+        write_milestone_home(&scratch)?;
+        scanned(&scratch, Box::new(held_milestones().await?)).await?;
         assert_eq!(
-            served_milestones(&watched)?,
-            [(
-                alpha_and_beta(),
-                Some(String::from("the tracker is unreachable"))
-            )]
+            scanned(&scratch, Box::new(Unreachable(Memory::default()))).await?,
+            [Served {
+                milestones: alpha_and_beta(),
+                failure: Some(String::from("the tracker is unreachable")),
+            }]
         );
         Ok(())
     }
