@@ -7,7 +7,7 @@ use github::board::{
     FieldPlan, FieldWrite, SetUp, StatusField, StatusOption, View, Workflow,
 };
 use home::backend::Selection;
-use home::layout::HOME_FILE;
+use home::layout::PROJECTS;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -435,16 +435,13 @@ fn failed(step: &'static str) -> impl Fn(AccessError) -> String {
 }
 
 fn record(catalog: &Path, project: &str, board: &str) -> Result<(), String> {
-    let path = catalog.join(HOME_FILE);
-    let unwritten = |error: std::io::Error| {
-        format!(
-            "{}: {error}; the new board {board} isn't recorded",
-            path.display()
-        )
-    };
-    let text = std::fs::read_to_string(&path).map_err(unwritten)?;
-    let written = github::board::recorded(&text, project, board)?;
-    std::fs::write(&path, written).map_err(unwritten)
+    let entries = github::board::board_entry(board)?;
+    home_files::record(
+        catalog,
+        &[PROJECTS, project, "backends", "tracker"],
+        &entries,
+    )
+    .map_err(|why| format!("{why}; the new board {board} isn't recorded"))
 }
 
 pub async fn access_line(

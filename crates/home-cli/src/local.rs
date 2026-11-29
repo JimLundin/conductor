@@ -150,7 +150,6 @@ fn scan(root: &Path, home: &Snapshot) -> Result<String, String> {
         })
         .collect();
     let done = repos::scan(Scanning {
-        home_file: read(&root.join(layout::HOME_FILE))?,
         home: root.file_name().map_or_else(String::new, |name| {
             name.to_string_lossy().into_owned()
         }),
@@ -159,9 +158,11 @@ fn scan(root: &Path, home: &Snapshot) -> Result<String, String> {
         problems: home.listing_problems().to_vec(),
         doc: read(&root.join(repos::DOC)),
     })?;
-    done.writes
-        .iter()
-        .try_for_each(|(path, text)| write(&root.join(path), text))?;
+    done.projects.iter().try_for_each(|(id, table)| {
+        home_files::record(root, &[layout::PROJECTS, id], table)
+    })?;
+    done.doc
+        .map_or(Ok(()), |text| write(&root.join(repos::DOC), &text))?;
     Ok(done.said)
 }
 

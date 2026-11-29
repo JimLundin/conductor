@@ -63,7 +63,7 @@ impl Writer {
         )
     }
 
-    fn with(
+    pub(super) fn with(
         tracker: crate::Tracker,
         capabilities: Vec<Capability>,
     ) -> anyhow::Result<Self> {

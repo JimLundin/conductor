@@ -185,25 +185,8 @@ pub struct New {
     pub draws: Draws,
 }
 
-fn writes(
-    mut home_file: String,
-    added: &[(Project, String)],
-) -> Vec<(String, String)> {
-    if added.is_empty() {
-        return Vec::new();
-    }
-    if !home_file.is_empty() && !home_file.ends_with('\n') {
-        home_file.push('\n');
-    }
-    home_file.extend(added.iter().map(|(project, table)| {
-        format!("\n[{}.{}]\n{table}", layout::PROJECTS, project.id)
-    }));
-    Vec::from([(String::from(layout::HOME_FILE), home_file)])
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scanning {
-    pub home_file: String,
     pub home: String,
     pub projects: Vec<Project>,
     pub new: Vec<New>,
@@ -213,7 +196,8 @@ pub struct Scanning {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {
-    pub writes: Vec<(String, String)>,
+    pub projects: Vec<(String, String)>,
+    pub doc: Option<String>,
     pub said: String,
 }
 
@@ -225,7 +209,6 @@ pub const END: &str = "<!-- repos:end -->";
 
 pub fn scan(scanning: Scanning) -> Result<Scan, String> {
     let Scanning {
-        home_file,
         home,
         projects,
         new,
@@ -278,11 +261,15 @@ pub fn scan(scanning: Scanning) -> Result<Scan, String> {
                 .map(|project| format!("{}\n", project.name)),
         )
         .collect();
-    let writes = writes(home_file, &added)
+    let projects = added
         .into_iter()
-        .chain(rewritten.ok().map(|text| (String::from(DOC), text)))
+        .map(|(project, table)| (project.id.to_string(), table))
         .collect();
-    Ok(Scan { writes, said })
+    Ok(Scan {
+        projects,
+        doc: rewritten.ok(),
+        said,
+    })
 }
 
 #[derive(Serialize)]

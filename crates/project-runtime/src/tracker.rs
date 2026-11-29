@@ -328,6 +328,7 @@ impl Configured {
         let id = if change.created {
             project.open_issue(&operations, fresh, change).await
         } else {
+            logged(&project, &operations, change).await?;
             edited(&project, &operations, fresh, change).await
         }
         .map_err(|error| error.to_string())?;
@@ -465,6 +466,23 @@ async fn noted(
             .await?;
     }
     Ok(())
+}
+
+async fn logged(
+    project: &crate::Project<'_>,
+    operations: &Operations,
+    change: &Change,
+) -> Result<(), String> {
+    let issue = Lookup {
+        project: change.observation.project(),
+        id: change.observation.id().clone(),
+    };
+    let fresh = operations.handle().map_err(|error| error.to_string())?;
+    project
+        .log_unlogged_move(operations, fresh, issue)
+        .await
+        .map(drop)
+        .map_err(|error| error.to_string())
 }
 
 async fn edited(
