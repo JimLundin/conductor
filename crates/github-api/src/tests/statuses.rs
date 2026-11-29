@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use github::access::Repository;
-use home::flow::command::Mutation;
 use home::backend::Capability;
+use home::flow::command::Mutation;
 use home::issue::{Entry, IssueState, LogEvent, NativeIssue, Part};
 use home::operations::Handle;
 use project_runtime::IssueTracker as _;
