@@ -8,6 +8,8 @@ pub const ADAPTER: &str = "github";
 
 pub mod access;
 
+pub mod board;
+
 pub mod canvas;
 
 pub mod log;

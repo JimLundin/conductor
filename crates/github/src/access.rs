@@ -85,14 +85,7 @@ impl Repository {
         let (owner, name) = resource
             .split_once('/')
             .ok_or(AccessError::InvalidConfiguration)?;
-        if [owner, name].into_iter().any(|part| {
-            part.is_empty()
-                || matches!(part, "." | "..")
-                || !part.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric()
-                        || matches!(byte, b'.' | b'-' | b'_')
-                })
-        }) {
+        if !(is_part(owner) && is_part(name)) {
             return Err(AccessError::InvalidConfiguration);
         }
         Ok(Self {
@@ -120,6 +113,11 @@ impl Repository {
     }
 
     #[must_use]
+    pub fn owned_by(&self, account: &str) -> bool {
+        self.owner.eq_ignore_ascii_case(account)
+    }
+
+    #[must_use]
     pub fn is(&self, other: &Self) -> bool {
         self.owner.eq_ignore_ascii_case(&other.owner)
             && self.name.eq_ignore_ascii_case(&other.name)
@@ -129,6 +127,20 @@ impl Repository {
     pub fn https_remote(&self) -> String {
         format!("https://github.com/{}/{}.git", self.owner, self.name)
     }
+}
+
+pub fn account(name: &str) -> Result<&str, AccessError> {
+    is_part(name)
+        .then_some(name)
+        .ok_or(AccessError::InvalidConfiguration)
+}
+
+fn is_part(part: &str) -> bool {
+    !part.is_empty()
+        && !matches!(part, "." | "..")
+        && part.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')
+        })
 }
 
 impl fmt::Display for Repository {

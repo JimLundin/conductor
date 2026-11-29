@@ -1,0 +1,256 @@
+use alloc::{
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
+use home::flow::{Colour, Status};
+use serde::{Deserialize, Serialize};
+
+use crate::access::{AccessError, Repository};
+
+pub const AUTO_ADD: &str = "Auto-add to project";
+
+pub const ITEM_REOPENED: &str = "Item reopened";
+
+const TURNED_ON_IN_THE_UI: [&str; 2] = [AUTO_ADD, ITEM_REOPENED];
+
+#[must_use]
+pub fn credential(repository: &Repository) -> String {
+    format!(
+        "fleet/github-boards-{}",
+        repository.owner().to_ascii_lowercase()
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusOption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sync {
+    pub options: Vec<StatusOption>,
+    pub removed: Vec<String>,
+}
+
+impl Sync {
+    #[must_use]
+    pub fn changes(&self, existing: &[StatusOption]) -> bool {
+        self.options != existing
+    }
+}
+
+#[must_use]
+pub fn synced(statuses: &[Status], existing: &[StatusOption]) -> Sync {
+    let mut unclaimed: Vec<&StatusOption> = existing.iter().collect();
+    let options = statuses
+        .iter()
+        .map(|status| {
+            let found = unclaimed
+                .iter()
+                .position(|option| same(&option.name, &status.name))
+                .map(|at| unclaimed.remove(at));
+            StatusOption {
+                id: found.and_then(|option| option.id.clone()),
+                name: status.name.clone(),
+                color: String::from(colour(status.colour)),
+                description: found.map_or_else(
+                    || status.role.word().to_string(),
+                    |option| option.description.clone(),
+                ),
+            }
+        })
+        .collect();
+    Sync {
+        options,
+        removed: unclaimed
+            .into_iter()
+            .map(|option| option.name.clone())
+            .collect(),
+    }
+}
+
+fn same(option: &str, status: &str) -> bool {
+    let words = |name: &str| {
+        name.split([' ', '-', '_'])
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect::<Vec<_>>()
+    };
+    words(option) == words(status)
+}
+
+#[must_use]
+pub fn graphql_failure(kind: Option<&str>) -> AccessError {
+    match kind {
+        Some("FORBIDDEN" | "INSUFFICIENT_SCOPES") => {
+            AccessError::PermissionDenied
+        }
+        Some("NOT_FOUND") => AccessError::RepositoryUnavailable,
+        Some("RATE_LIMITED") => AccessError::RateLimited,
+        _ => AccessError::RequestFailed,
+    }
+}
+
+#[must_use]
+pub const fn colour(colour: Option<Colour>) -> &'static str {
+    match colour {
+        None | Some(Colour::Gray) => "GRAY",
+        Some(Colour::Blue) => "BLUE",
+        Some(Colour::Green) => "GREEN",
+        Some(Colour::Yellow) => "YELLOW",
+        Some(Colour::Orange) => "ORANGE",
+        Some(Colour::Red) => "RED",
+        Some(Colour::Pink) => "PINK",
+        Some(Colour::Purple) => "PURPLE",
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct StatusField {
+    pub id: String,
+    pub options: Vec<StatusOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct View {
+    pub url: String,
+    pub status: Option<StatusField>,
+    pub workflows: Vec<Workflow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetUp<'a> {
+    pub created: Option<&'a str>,
+    pub view: &'a View,
+    pub sync: &'a Sync,
+    pub added: usize,
+}
+
+#[must_use]
+pub fn set_up_report(set_up: &SetUp<'_>) -> String {
+    use core::fmt::Write as _;
+    let mut said = String::new();
+    if let Some(board) = set_up.created {
+        let _said = writeln!(
+            said,
+            "created board {board} and wrote its id to {}",
+            home::layout::HOME_FILE
+        );
+    }
+    let names: Vec<&str> = set_up
+        .sync
+        .options
+        .iter()
+        .map(|option| option.name.as_str())
+        .collect();
+    let _said = writeln!(said, "board: {}", set_up.view.url);
+    let _said = writeln!(said, "status options: {}", names.join(", "));
+    if !set_up.sync.removed.is_empty() {
+        let _said = writeln!(
+            said,
+            "removed status options: {}",
+            set_up.sync.removed.join(", ")
+        );
+    }
+    let _said = writeln!(said, "added {} open issues", set_up.added);
+    said.push_str(&workflow_report(&set_up.view.url, &set_up.view.workflows));
+    said
+}
+
+#[must_use]
+pub fn access_report(
+    project: &str,
+    viewed: Result<Option<&View>, AccessError>,
+) -> (String, bool) {
+    match viewed {
+        Ok(Some(view)) => (
+            format!(
+                "board: accessible at {}\n{}",
+                view.url,
+                workflow_report(&view.url, &view.workflows)
+            ),
+            false,
+        ),
+        Ok(None) => (
+            format!(
+                "board: none yet; `home project board {project}` creates it\n"
+            ),
+            false,
+        ),
+        Err(error) => (format!("board: {error}\n"), true),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Workflow {
+    pub name: String,
+    pub enabled: bool,
+}
+
+#[must_use]
+pub fn workflows_off(workflows: &[Workflow]) -> Vec<&'static str> {
+    TURNED_ON_IN_THE_UI
+        .into_iter()
+        .filter(|wanted| {
+            !workflows
+                .iter()
+                .any(|workflow| workflow.name == *wanted && workflow.enabled)
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn workflow_report(url: &str, workflows: &[Workflow]) -> String {
+    use core::fmt::Write as _;
+    let mut report = String::new();
+    for name in workflows_off(workflows) {
+        let _written = writeln!(
+            report,
+            "board workflow {name} is off; turn it on at {url}/workflows"
+        );
+    }
+    report
+}
+
+pub fn recorded(
+    home_file: &str,
+    project: &str,
+    board: &str,
+) -> Result<String, String> {
+    if board.is_empty()
+        || !board.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
+        })
+    {
+        return Err(format!("{board:?} is not a board id"));
+    }
+    let header = format!("[projects.{project}.backends.tracker]");
+    let mut found = false;
+    let mut text = String::with_capacity(home_file.len() + board.len() + 12);
+    for line in home_file.split_inclusive('\n') {
+        text.push_str(line);
+        if !found && line.trim() == header {
+            found = true;
+            if !line.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str("board = \"");
+            text.push_str(board);
+            text.push_str("\"\n");
+        }
+    }
+    if found {
+        Ok(text)
+    } else {
+        Err(format!("home.toml has no {header} table"))
+    }
+}
+
+#[cfg(test)]
+mod tests;

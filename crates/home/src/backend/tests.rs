@@ -175,3 +175,25 @@ fn issue_lists_use_only_project_configuration_including_when_offline() {
         assert!(super::configuration_query(&args));
     }
 }
+
+#[test]
+fn project_board_takes_a_project_and_an_optional_host_data_dir() {
+    let args = |words: &[&str]| -> Vec<String> {
+        words.iter().copied().map(String::from).collect()
+    };
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "sample"])),
+        Some(("sample", None))
+    );
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "sample", "data"])),
+        Some(("sample", Some("data")))
+    );
+    assert_eq!(
+        super::board_requested(&args(&["project", "board", "a", "b", "c"])),
+        None
+    );
+    assert!(super::configuration_query(&args(&[
+        "project", "board", "sample"
+    ])));
+}
