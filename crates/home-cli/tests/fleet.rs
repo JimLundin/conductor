@@ -82,17 +82,12 @@ fn tracked(name: &str) -> Result<Scratch, Box<dyn Error>> {
         std::env::temp_dir()
             .join(format!("home-fleet-{name}-{}", std::process::id())),
     );
-    let project = home.0.join("projects").join(FOLDER);
-    fs::create_dir_all(&project)?;
-    fs::create_dir_all(home.0.join("docs/agents"))?;
+    fs::create_dir_all(&home.0)?;
     fs::write(
-        home.0.join("docs/agents/flow.toml"),
-        include_str!("../../home/src/flow/test-flow.toml"),
-    )?;
-    fs::write(
-        project.join("project.toml"),
+        home.0.join("home.toml"),
         format!(
-            "name = \"sample\"\ntitle = \"Sample\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\ncredential = \"{REFERENCE}\"\n"
+            "{}\n[projects.{FOLDER}]\nname = \"sample\"\ntitle = \"Sample\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.{FOLDER}.backends.tracker]\nadapter = \"github\"\nresource = \"owner/issues\"\ncredential = \"{REFERENCE}\"\n",
+            include_str!("../../home/src/flow/test-flow.toml"),
         ),
     )?;
     Ok(home)
@@ -103,7 +98,7 @@ fn home(
     args: &[&str],
 ) -> Result<(String, bool), Box<dyn Error>> {
     let ran = Command::new(env!("CARGO_BIN_EXE_home"))
-        .current_dir(scratch.0.join("projects").join(FOLDER))
+        .current_dir(&scratch.0)
         .env("HOME", &scratch.0)
         .env("XDG_DATA_HOME", scratch.0.join("share"))
         .args(args)

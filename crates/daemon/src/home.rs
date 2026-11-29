@@ -689,7 +689,7 @@ impl Actor {
             self.issue_context(edit)
                 .open(issue.clone(), new, &client.0)?;
         let project = request.project();
-        let issue_dir = self.home.layout().issues(&project);
+        let issue_dir = home::layout::issues(&project);
         if let Some(opened) = self.created(&issue_dir, edit).await? {
             return Ok((
                 IssueKey {
@@ -781,11 +781,8 @@ impl Actor {
                 .map_err(|reason| HomeRefusal::IssueNotSaved {
                     reason: String::from(reason),
                 })?;
-        let current = read_issue(
-            &self.clone,
-            &storage::path(self.home.layout(), &request.read()),
-        )
-        .map_err(IssueError::Retryable)?;
+        let current = read_issue(&self.clone, &storage::path(&request.read()))
+            .map_err(IssueError::Retryable)?;
         let loaded = home_files::issue(
             flow,
             self.home.ids(),
@@ -869,7 +866,7 @@ impl Actor {
         index: usize,
         target: &home::issue::Read,
     ) -> Result<(), String> {
-        let issue_path = storage::path(self.home.layout(), target);
+        let issue_path = storage::path(target);
         let path = issue_path.as_str();
         let changed =
             changed_at(&self.clone, &self.destination()?.tracking, path)
@@ -953,9 +950,8 @@ impl Actor {
             document,
             Some(commit.marker),
         )?;
-        let layout = self.home.layout();
-        let target = write_issue(&self.clone, &file.path(layout), &file.text)?;
-        let result = commit_file(&self.clone, layout, commit).await;
+        let target = write_issue(&self.clone, &file.path(), &file.text)?;
+        let result = commit_file(&self.clone, commit).await;
         drop(target);
         self.home = self.home.with(commit.change.observation.clone());
         result
@@ -1432,12 +1428,8 @@ async fn changed_at(
         .map_err(|err: std::num::ParseIntError| err.to_string())
 }
 
-async fn commit_file(
-    clone: &Path,
-    layout: home::layout::Layout,
-    commit: &Commit,
-) -> Result<(), String> {
-    let issue_path = storage::path(layout, &commit.target);
+async fn commit_file(clone: &Path, commit: &Commit) -> Result<(), String> {
+    let issue_path = storage::path(&commit.target);
     let relative = issue_path.as_str();
     text(clone, &["add", "--", relative])
         .await
@@ -1724,13 +1716,13 @@ mod tests {
     -> Outcome {
         let scratch = Scratch::new()?;
         let clone = super::clone_of(&scratch.0);
-        let issues = clone.join("projects").join(PROJECT).join("issues");
+        let issues = clone.join("issues").join(PROJECT);
         std::fs::create_dir_all(&issues)?;
-        std::fs::create_dir_all(clone.join("docs/agents"))?;
-        std::fs::write(clone.join("docs/agents/flow.toml"), FLOW)?;
         std::fs::write(
-            clone.join("projects").join(PROJECT).join("project.toml"),
-            "name = \"conductor\"\ntitle = \"Conductor\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
+            clone.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.{PROJECT}]\nname = \"conductor\"\ntitle = \"Conductor\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n"
+            ),
         )?;
         an_issue(&issues, DESIGNED)?;
         an_issue(&issues, BARE)?;

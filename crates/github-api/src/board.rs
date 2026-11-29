@@ -5,7 +5,7 @@ use std::path::Path;
 use github::access::{AccessError, Repository};
 use github::board::{SetUp, StatusField, StatusOption, View, Workflow};
 use home::backend::Selection;
-use home::layout::{HOME_FILE, Layout};
+use home::layout::HOME_FILE;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
@@ -263,10 +263,9 @@ pub async fn set_up(
         .map_err(failed("board"))?;
     let created = match &tracker.selection.board {
         Some(_) => None,
-        None => Some(
-            create(catalog, &configuration, selected.project, &issues, &boards)
-                .await?,
-        ),
+        None => {
+            Some(create(catalog, selected.project, &issues, &boards).await?)
+        }
     };
     let board = created
         .as_deref()
@@ -303,16 +302,10 @@ pub async fn set_up(
 
 async fn create(
     catalog: &Path,
-    configuration: &home::flow::snapshot::Snapshot,
     project: &home::project::Project,
     issues: &Client,
     boards: &Client,
 ) -> Result<String, String> {
-    if configuration.layout() != Layout::HomeFile {
-        return Err(format!(
-            "a board's id is kept in {HOME_FILE}, and this home has none"
-        ));
-    }
     let (owner, linked) =
         issues.node_ids().await.map_err(failed("repository"))?;
     let made = boards

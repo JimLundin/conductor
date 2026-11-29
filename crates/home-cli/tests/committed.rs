@@ -56,13 +56,12 @@ fn committed_home(name: &str) -> std::io::Result<(Scratch, String)> {
             .join(format!("home-{name}-{}", std::process::id())),
     );
     let root = &scratch.0;
-    let project = root.join("projects").join(FOLDER);
-    fs::create_dir_all(&project)?;
-    fs::create_dir_all(root.join("docs/agents"))?;
-    fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+    fs::create_dir_all(root)?;
     fs::write(
-        project.join("project.toml"),
-        "name = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
+        root.join("home.toml"),
+        format!(
+            "{FLOW}\n[projects.{FOLDER}]\nname = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n"
+        ),
     )?;
     git(root, &["init", "-q", "-b", "main"])?;
     git(root, &["add", "."])?;
@@ -78,10 +77,7 @@ fn committed_home(name: &str) -> std::io::Result<(Scratch, String)> {
 
 fn issue(root: &Path, id: &str) -> std::io::Result<String> {
     fs::read_to_string(
-        root.join("projects")
-            .join(FOLDER)
-            .join("issues")
-            .join(format!("{id}.md")),
+        root.join("issues").join(FOLDER).join(format!("{id}.md")),
     )
 }
 
@@ -149,13 +145,12 @@ fn a_note_and_a_canvas_on_a_markdown_issue_are_committed_to_the_home_signed_by_t
             .join(format!("home-committed-{}", std::process::id())),
     );
     let root = &scratch.0;
-    let project = root.join("projects").join(FOLDER);
-    fs::create_dir_all(&project)?;
-    fs::create_dir_all(root.join("docs/agents"))?;
-    fs::write(root.join("docs/agents/flow.toml"), FLOW)?;
+    fs::create_dir_all(root)?;
     fs::write(
-        project.join("project.toml"),
-        "name = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n",
+        root.join("home.toml"),
+        format!(
+            "{FLOW}\n[projects.{FOLDER}]\nname = \"home\"\ntitle = \"Home\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n"
+        ),
     )?;
     git(root, &["init", "-q", "-b", "main"])?;
     git(root, &["add", "."])?;
@@ -186,16 +181,10 @@ fn a_note_and_a_canvas_on_a_markdown_issue_are_committed_to_the_home_signed_by_t
     );
     let canvas = git(
         root,
-        &[
-            "show",
-            &format!("HEAD:projects/{FOLDER}/issues/{id}/why.json"),
-        ],
+        &["show", &format!("HEAD:issues/{FOLDER}/{id}/why.json")],
     )?;
     assert!(canvas.contains("Why a store"), "{canvas}");
-    let kept = git(
-        root,
-        &["show", &format!("HEAD:projects/{FOLDER}/issues/{id}.md")],
-    )?;
+    let kept = git(root, &["show", &format!("HEAD:issues/{FOLDER}/{id}.md")])?;
     assert!(kept.contains("Seen on the devbox"), "{kept}");
     Ok(())
 }

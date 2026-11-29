@@ -6,7 +6,6 @@ use crate::issue::{
     Freshness, Issue, IssueListing, IssueReading, Observation, ReadStatus,
     Unreadable,
 };
-use crate::layout::Layout;
 use crate::{IssueId, IssueKey, ProjectId};
 
 use super::command::of_canvas;
@@ -18,7 +17,6 @@ use crate::tracker::{Ids, Issuers};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inputs {
-    pub layout: Layout,
     pub flow: Result<Flow, String>,
     pub projects: Listing,
     pub issues: Vec<Result<Observation, Problem>>,
@@ -28,7 +26,6 @@ pub struct Inputs {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
-    layout: Layout,
     flow: Result<Flow, String>,
     listing: Listing,
     records: Vec<Result<Observation, Problem>>,
@@ -49,7 +46,6 @@ impl Snapshot {
         );
         let ids = inputs.issuers.ids(&inputs.projects.projects);
         Self {
-            layout: inputs.layout,
             flow,
             listing: inputs.projects,
             records,
@@ -63,7 +59,6 @@ impl Snapshot {
     #[must_use]
     pub fn empty(reason: String) -> Self {
         Self {
-            layout: Layout::default(),
             flow: Err(reason),
             listing: Listing::default(),
             records: Vec::new(),
@@ -134,11 +129,6 @@ impl Snapshot {
             partial,
             ..self.clone()
         }
-    }
-
-    #[must_use]
-    pub const fn layout(&self) -> Layout {
-        self.layout
     }
 
     pub fn flow(&self) -> Result<&Flow, &str> {

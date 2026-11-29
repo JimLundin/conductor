@@ -130,7 +130,7 @@ credential = "host/issue-token"
 adapter = "build-host"
 resource = "team/builds"
 "#;
-    let project = crate::project::parse("a1b2c3", text)?;
+    let project = crate::project::read("a1b2c3", text)?;
     assert!(project.remote.is_none());
     assert_eq!(
         project
@@ -161,19 +161,15 @@ resource = "team/builds"
         "credential = \"host/issue-token\"",
         "token = \"synthetic-inline-secret\"",
     );
-    assert!(crate::project::parse("a1b2c3", &inline).is_err());
+    assert!(crate::project::read("a1b2c3", &inline).is_err());
+    assert!(
+        crate::project::read(
+            "a1b2c3",
+            &text.replace("adapter = \"remote-issues\"", "adapter = \"\"")
+        )
+        .is_err()
+    );
     Ok(())
-}
-
-#[test]
-fn issue_lists_use_only_project_configuration_including_when_offline() {
-    for words in [
-        &["issue", "list", "sample", "--offline"][..],
-        &["issue", "list", "sample", "--data-dir", "store"][..],
-    ] {
-        let args: Vec<_> = words.iter().copied().map(String::from).collect();
-        assert!(super::configuration_query(&args));
-    }
 }
 
 #[test]
@@ -193,7 +189,4 @@ fn project_board_takes_a_project_and_an_optional_host_data_dir() {
         super::board_requested(&args(&["project", "board", "a", "b", "c"])),
         None
     );
-    assert!(super::configuration_query(&args(&[
-        "project", "board", "sample"
-    ])));
 }
