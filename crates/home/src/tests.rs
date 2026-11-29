@@ -193,6 +193,8 @@ fn a_renamed_project_keeps_its_id_and_its_checkouts() {
                 flow: None,
                 issues: &BTreeMap::new(),
                 canvases: &BTreeMap::new(),
+                milestones: &BTreeMap::new(),
+                graph: &[],
                 unpushed: 0,
             },
         )
@@ -330,6 +332,8 @@ fn home_and_project_snapshots_use_credential_free_addresses()
             flow: None,
             issues: &BTreeMap::new(),
             canvases: &BTreeMap::new(),
+            milestones: &BTreeMap::new(),
+            graph: &[],
             unpushed: 0,
         },
     );
@@ -437,6 +441,8 @@ fn home(checkouts: &[&str]) -> Home {
             flow: None,
             issues: &BTreeMap::new(),
             canvases: &BTreeMap::new(),
+            milestones: &BTreeMap::new(),
+            graph: &[],
             unpushed: 2,
         },
     )
@@ -479,6 +485,7 @@ fn the_view_gives_each_project_its_checkouts_and_its_clone() {
                 ]),
                 cloning: Cloning::Idle,
                 issues: Vec::new(),
+                milestones: Vec::new(),
             },
             crate::Project {
                 id: id("sop"),
@@ -492,6 +499,7 @@ fn the_view_gives_each_project_its_checkouts_and_its_clone() {
                     reason: String::from("no"),
                 },
                 issues: Vec::new(),
+                milestones: Vec::new(),
             },
         ]
     );

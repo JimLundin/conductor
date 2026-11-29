@@ -19,6 +19,7 @@ fn project(checkouts: &[&str]) -> Project {
             .collect(),
         cloning: Cloning::Idle,
         issues: Vec::new(),
+        milestones: Vec::new(),
     }
 }
 

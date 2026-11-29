@@ -19,6 +19,7 @@ use home::issue::{
     RecordEffect, RemoteProbe, SessionUpdate,
 };
 use home::issue::{EditId, IssueChange, NewIssue};
+use home::milestone;
 use home::skills;
 use home::sync::{self, Git, Sync};
 use home::tracker::Issuers;
@@ -314,6 +315,7 @@ struct Actor {
     trackers: Trackers,
     issuers: Issuers,
     listed: BTreeMap<IssueKey, Vec<CanvasEntry>>,
+    milestones: BTreeMap<ProjectId, Vec<milestone::Record>>,
 }
 
 impl Actor {
@@ -338,6 +340,7 @@ impl Actor {
             trackers: Trackers::new(data_dir.clone(), canvases, connect),
             issuers,
             listed: BTreeMap::new(),
+            milestones: BTreeMap::new(),
             clones: std::fs::canonicalize(&clones)
                 .unwrap_or(clones)
                 .to_string_lossy()
@@ -974,6 +977,7 @@ impl Actor {
     async fn scan(&mut self) {
         self.reread();
         self.listed = listed(&self.home, &self.trackers).await;
+        self.milestones = milestones(&self.home, &self.trackers).await;
         self.home.problems().iter().for_each(|problem| {
             tracing::warn!(target: "home", %problem, "read the home without it");
         });
@@ -1017,6 +1021,8 @@ impl Actor {
                         flow: self.home.flow().ok(),
                         issues: &self.home.issues(),
                         canvases: &self.listed,
+                        milestones: &self.milestones,
+                        graph: &self.home.graph().issues,
                         unpushed: u64::try_from(self.edits.count())
                             .unwrap_or(u64::MAX),
                     },
@@ -1046,6 +1052,24 @@ async fn listed(
         }
     }
     listed
+}
+
+async fn milestones(
+    home: &Snapshot,
+    trackers: &Trackers,
+) -> BTreeMap<ProjectId, Vec<milestone::Record>> {
+    let mut kept = BTreeMap::new();
+    for project in home.projects() {
+        match trackers.milestones(project.id).await {
+            Ok(records) => {
+                kept.insert(project.id, records);
+            }
+            Err(reason) => {
+                tracing::debug!(target: "home", project = %project.name, %reason, "listed the project without its milestones");
+            }
+        }
+    }
+    kept
 }
 
 fn kept(trackers: &Trackers) -> Held<CanvasKey> {
@@ -1807,6 +1831,102 @@ mod tests {
         assert_eq!(
             actor.canvas(at(slug("00000003")?), named("design")?).await,
             HomeResult::Refused(HomeRefusal::UnknownIssue)
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn each_milestone_is_served_in_milestone_order_with_its_issues_counted_from_the_records()
+    -> Outcome {
+        use home::milestone::{Due, Milestone, Progress, State};
+        use home_store::MilestoneStore;
+
+        let scratch = Scratch::new()?;
+        let clone = super::clone_of(&scratch.0);
+        let issues = clone.join("issues").join(PROJECT);
+        std::fs::create_dir_all(&issues)?;
+        std::fs::write(
+            clone.join("home.toml"),
+            format!(
+                "{FLOW}\n[projects.{PROJECT}]\nname = \"conductor\"\ntitle = \"Conductor\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n"
+            ),
+        )?;
+        for (id, status) in [
+            ("0v2n8dbd", "done"),
+            ("0v2n8dbe", "open"),
+            ("0v2n8dbf", "active"),
+            ("0v2n8dbg", "review"),
+        ] {
+            std::fs::write(
+                issues.join(format!("{id}.md")),
+                format!(
+                    "+++\nid = \"{id}\"\ntitle = \"Load it\"\nkind = \"task\"\n\
+                     status = \"{status}\"\nmilestone = \"Beta\"\n\
+                     created = 2026-11-25T12:00:00Z\n+++\n"
+                ),
+            )?;
+        }
+        let project = ProjectId::parse(PROJECT).ok_or("project id")?;
+        let milestone = |title: &str, due, state| Milestone {
+            title: String::from(title),
+            due,
+            state,
+            description: String::new(),
+        };
+        let mut store = Memory::default();
+        store
+            .open(
+                project,
+                home::Slug::new(1),
+                &milestone("Beta", None, State::Open),
+            )
+            .await?;
+        store
+            .open(
+                project,
+                home::Slug::new(2),
+                &milestone("Alpha", Due::parse("2026-12-01"), State::Closed),
+            )
+            .await?;
+        let (shown, watched) = watch::channel(None);
+        let mut actor = Actor::new(
+            Homing {
+                host: String::from("Tests"),
+                data_dir: scratch.0.clone(),
+                remote: Some(String::from("origin")),
+                roots: Vec::new(),
+                user: None,
+                canvases: Box::new(store),
+                connect: |_, _, _| Err(String::from("no tracker")),
+                issuers: home::tracker::Issuers::default(),
+            },
+            shown,
+        );
+        actor.scan().await;
+        let served = watched.borrow().clone().ok_or("no home was shown")?;
+        let milestones = served
+            .projects
+            .into_iter()
+            .flat_map(|project| project.milestones)
+            .collect::<Vec<Progress>>();
+        assert_eq!(
+            milestones,
+            [
+                Progress {
+                    title: String::from("Alpha"),
+                    due: Some(String::from("2026-12-01")),
+                    state: State::Closed,
+                    open: 0,
+                    closed: 0,
+                },
+                Progress {
+                    title: String::from("Beta"),
+                    due: None,
+                    state: State::Open,
+                    open: 3,
+                    closed: 1,
+                },
+            ]
         );
         Ok(())
     }

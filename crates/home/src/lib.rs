@@ -86,6 +86,8 @@ pub struct Found<'host> {
     pub flow: Option<&'host Flow>,
     pub issues: &'host BTreeMap<ProjectId, Vec<Observation>>,
     pub canvases: &'host BTreeMap<IssueKey, Vec<CanvasEntry>>,
+    pub milestones: &'host BTreeMap<ProjectId, Vec<milestone::Record>>,
+    pub graph: &'host [issue::Issue],
     pub unpushed: u64,
 }
 
@@ -102,6 +104,8 @@ pub fn view(
         flow,
         issues,
         canvases,
+        milestones,
+        graph,
         unpushed,
     } = found;
     Home {
@@ -148,6 +152,12 @@ pub fn view(
                         record
                     })
                     .collect(),
+                milestones: milestone::progress(
+                    milestones.get(&project.id).cloned().unwrap_or_default(),
+                    flow,
+                    graph,
+                    project.id,
+                ),
             })
             .collect(),
     }

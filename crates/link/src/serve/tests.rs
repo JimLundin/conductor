@@ -334,6 +334,8 @@ fn listed_home(
                 Vec::from([issue(id("00000001")?), issue(id("00000002")?)]),
             )]),
             canvases: listed,
+            milestones: &BTreeMap::new(),
+            graph: &[],
             unpushed: 0,
         },
     ))

@@ -19,7 +19,7 @@
       ]
     },
     "Alpn": {
-      "const": "conductor/56",
+      "const": "conductor/57",
       "description": "The ALPN a client dials a host with.",
       "type": "string"
     },
@@ -2740,6 +2740,35 @@
         }
       ]
     },
+    "MilestoneProgress": {
+      "properties": {
+        "closed": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "due": {
+          "type": ["string", "null"]
+        },
+        "open": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/MilestoneState"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["title", "due", "state", "open", "closed"],
+      "type": "object"
+    },
+    "MilestoneState": {
+      "enum": ["open", "closed"],
+      "type": "string"
+    },
     "ModelChoice": {
       "properties": {
         "description": {
@@ -3317,6 +3346,12 @@
           },
           "type": "array"
         },
+        "milestones": {
+          "items": {
+            "$ref": "#/$defs/MilestoneProgress"
+          },
+          "type": "array"
+        },
         "name": {
           "type": "string"
         },
@@ -3348,7 +3383,8 @@
         "provides",
         "checkouts",
         "cloning",
-        "issues"
+        "issues",
+        "milestones"
       ],
       "type": "object"
     },

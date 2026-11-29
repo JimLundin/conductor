@@ -6,9 +6,9 @@ const Account = Schema.Union([Schema.Literal("Own"), Schema.Struct({ Named: Sche
   mode: "oneOf",
 }).annotate({ identifier: "Account" });
 
-type Alpn = "conductor/56";
+type Alpn = "conductor/57";
 
-const Alpn = Schema.Literal("conductor/56").annotate({
+const Alpn = Schema.Literal("conductor/57").annotate({
   description: "The ALPN a client dials a host with.",
   identifier: "Alpn",
 });
@@ -2257,11 +2257,42 @@ const Observation = Schema.Struct({
   state: IssueState,
 }).annotate({ identifier: "Observation" });
 
+type MilestoneState = "open" | "closed";
+
+const MilestoneState = Schema.Literals(["open", "closed"]).annotate({
+  identifier: "MilestoneState",
+});
+
+type MilestoneProgress = {
+  readonly closed: number;
+  readonly due: string | null;
+  readonly open: number;
+  readonly state: MilestoneState;
+  readonly title: string;
+};
+
+const MilestoneProgress = Schema.Struct({
+  closed: Schema.Number.annotate({ format: "uint64" })
+    .check(Schema.isInt().annotate({ expected: "an integer" }))
+    .check(
+      Schema.isGreaterThanOrEqualTo(0).annotate({ expected: "a value greater than or equal to 0" }),
+    ),
+  due: Schema.Union([Schema.String, Schema.Null]),
+  open: Schema.Number.annotate({ format: "uint64" })
+    .check(Schema.isInt().annotate({ expected: "an integer" }))
+    .check(
+      Schema.isGreaterThanOrEqualTo(0).annotate({ expected: "a value greater than or equal to 0" }),
+    ),
+  state: MilestoneState,
+  title: Schema.String,
+}).annotate({ identifier: "MilestoneProgress" });
+
 type Project = {
   readonly checkouts: globalThis.ReadonlyArray<Checkout>;
   readonly cloning: Cloning;
   readonly id: ProjectId;
   readonly issues: globalThis.ReadonlyArray<Observation>;
+  readonly milestones: globalThis.ReadonlyArray<MilestoneProgress>;
   readonly name: string;
   readonly profiles: globalThis.ReadonlyArray<string>;
   readonly provides: globalThis.ReadonlyArray<string>;
@@ -2274,6 +2305,7 @@ const Project = Schema.Struct({
   cloning: Cloning,
   id: ProjectId,
   issues: Schema.Array(Observation),
+  milestones: Schema.Array(MilestoneProgress),
   name: Schema.String,
   profiles: Schema.Array(Schema.String),
   provides: Schema.Array(Schema.String),
@@ -2529,6 +2561,8 @@ export {
   Literal,
   Locator,
   LogEvent,
+  MilestoneProgress,
+  MilestoneState,
   ModelChoice,
   ModelId,
   Models,

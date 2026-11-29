@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::canvas::{CanvasFile, CanvasName};
 use crate::flow::Flow;
 use crate::issue::{EditId, IssueChange, NewIssue, Observation};
+use crate::milestone::Progress;
 use crate::{IssueKey, IssueName, ProjectId, UnixSecs};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -40,6 +41,7 @@ pub struct Project {
     pub checkouts: Vec<Checkout>,
     pub cloning: Cloning,
     pub issues: Vec<Observation>,
+    pub milestones: Vec<Progress>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
