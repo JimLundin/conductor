@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::path::Path;
 
 use github::access::{AccessError, Repository};
@@ -121,16 +120,6 @@ struct CreatedProject {
 pub struct Made {
     pub id: String,
     pub url: String,
-}
-
-#[derive(Deserialize)]
-struct Added {
-    item: Item,
-}
-
-#[derive(Deserialize)]
-struct Item {
-    id: String,
 }
 
 #[derive(Deserialize)]
@@ -263,29 +252,12 @@ impl Client {
     ) -> Result<Vec<String>, AccessError> {
         let mut items = Vec::with_capacity(content.len());
         for chunk in content.chunks(ADDED_PER_REQUEST) {
-            let mut variables =
-                BTreeMap::from([(String::from("board"), board)]);
-            let mut query = String::from("mutation($board: ID!");
-            let mut body = String::new();
-            for (at, id) in chunk.iter().enumerate() {
-                let _declared = write!(query, ", $c{at}: ID!");
-                let _added = write!(
-                    body,
-                    " i{at}: addProjectV2ItemById(input: {{projectId: $board, contentId: $c{at}}}) {{ item {{ id }} }}"
-                );
-                variables.insert(format!("c{at}"), id);
-            }
-            query.push_str(") {");
-            query.push_str(&body);
-            query.push_str(" }");
-            let mut added: BTreeMap<String, Added> =
-                self.graphql(&query, variables).await?;
-            for at in 0..chunk.len() {
-                let item = added
-                    .remove(&format!("i{at}"))
-                    .ok_or(AccessError::RequestFailed)?;
-                items.push(item.item.id);
-            }
+            let (query, variables) = github::board::add_request(board, chunk);
+            let added = self.graphql(&query, variables).await?;
+            items.extend(
+                github::board::added_items(added, chunk.len())
+                    .ok_or(AccessError::RequestFailed)?,
+            );
         }
         Ok(items)
     }

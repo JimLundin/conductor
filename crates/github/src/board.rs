@@ -150,9 +150,9 @@ impl Wanted {
 }
 
 #[must_use]
-pub fn synced(wanted: &[Wanted], existing: &[StatusOption]) -> Sync {
+pub fn synced(wants: &[Wanted], existing: &[StatusOption]) -> Sync {
     let mut unclaimed: Vec<&StatusOption> = existing.iter().collect();
-    let options = wanted
+    let options = wants
         .iter()
         .map(|wanted| {
             let found = unclaimed
@@ -181,6 +181,46 @@ pub fn synced(wanted: &[Wanted], existing: &[StatusOption]) -> Sync {
             .map(|option| option.name.clone())
             .collect(),
     }
+}
+
+#[must_use]
+pub fn add_request<'a>(
+    board: &'a str,
+    content: &'a [String],
+) -> (String, BTreeMap<String, &'a str>) {
+    use core::fmt::Write as _;
+    let mut variables = BTreeMap::from([(String::from("board"), board)]);
+    let mut declared = String::from("mutation($board: ID!");
+    let mut added = String::new();
+    for (at, id) in content.iter().enumerate() {
+        let _declared = write!(declared, ", $c{at}: ID!");
+        let _added = write!(
+            added,
+            " i{at}: addProjectV2ItemById(input: {{projectId: $board, contentId: $c{at}}}) {{ item {{ id }} }}"
+        );
+        variables.insert(format!("c{at}"), id.as_str());
+    }
+    (format!("{declared}) {{{added} }}"), variables)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Added {
+    pub item: AddedItem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AddedItem {
+    pub id: String,
+}
+
+#[must_use]
+pub fn added_items(
+    mut reply: BTreeMap<String, Added>,
+    count: usize,
+) -> Option<Vec<String>> {
+    (0..count)
+        .map(|at| reply.remove(&format!("i{at}")).map(|added| added.item.id))
+        .collect()
 }
 
 #[must_use]
