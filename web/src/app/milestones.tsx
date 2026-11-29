@@ -10,6 +10,9 @@ const Milestones: FunctionComponent<{ readonly host: Host }> = ({ host }) =>
   projectMilestones(host).map((shown) => (
     <section className="milestones" data-project={shown.project} key={shown.project}>
       <h3>{shown.title}</h3>
+      {shown.failure === undefined ? undefined : (
+        <p className="milestones-failure">{shown.failure}</p>
+      )}
       <MilestoneList rows={shown.open} state="open" />
       {shown.closed.length === none ? undefined : (
         <>

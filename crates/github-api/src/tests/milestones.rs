@@ -6,7 +6,7 @@ use home::issue::body::Body;
 use home::issue::{Datum, Issue, Lookup, NativeIssue, Observation};
 use home::milestone::{Listing, Record, State, membership};
 use home::operations::Handle;
-use home::{IssueKey, ProjectId, Slug, UnixMillis};
+use home::{IssueKey, ProjectId, UnixMillis};
 use home_store::MilestoneStore;
 use project_runtime::operations::Operations;
 use project_runtime::{IssueEdit, Registry, WriteError};
@@ -543,12 +543,8 @@ async fn milestone_new_opens_a_native_milestone() -> anyhow::Result<()> {
         "Ship it\n",
     )
     .map_err(anyhow::Error::msg)?;
-    let wrote = tracked
-        .milestones
-        .open(project, Slug::new(1), &opened)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(wrote.home_file, None);
+    let record = tracked.milestones.open(project, &opened).await?;
+    assert_eq!(record.key, "4");
     assert_eq!(
         writes(&served.await??)?,
         [json!({

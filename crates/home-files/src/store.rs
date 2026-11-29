@@ -10,7 +10,8 @@ use home::layout;
 use home::milestone::{self, Milestone, Record};
 use home::{IssueId, ProjectId, Slug, TrackerId as _};
 use home_store::{
-    CanvasStore, Keeping, MilestoneStore, Putting, Reading, StoreError, Wrote,
+    CanvasStore, Keeping, MilestoneStore, Opening, Putting, Reading,
+    StoreError, Wrote,
 };
 
 const SUFFIX: &str = ".json";
@@ -252,23 +253,25 @@ impl CanvasStore for FolderStore {
 }
 
 impl FolderStore {
-    fn kept(&self, project: ProjectId) -> Result<Vec<Record>, String> {
+    fn kept(&self, project: ProjectId) -> Result<Vec<Record>, StoreError> {
         let folder = layout::milestones(&project);
         let mut held = Vec::new();
-        for found in self.found(&folder).map_err(|error| error.to_string())? {
+        for found in self.found(&folder)? {
             let place = format!("{folder}/{}", found.name);
             let slug = found
                 .name
                 .strip_suffix(".md")
                 .and_then(Slug::read)
                 .filter(|_| !found.folder)
-                .ok_or_else(|| format!("{place}: isn't a milestone file"))?;
+                .ok_or_else(|| {
+                    failed(format!("{place}: isn't a milestone file"))
+                })?;
             let text = fs::read_to_string(self.root.join(&place))
-                .map_err(|error| format!("{place}: {error}"))?;
+                .map_err(|error| failed(format!("{place}: {error}")))?;
             held.push(Record {
                 key: slug.to_string(),
                 milestone: milestone::decode(&text)
-                    .map_err(|reason| format!("{place}: {reason}"))?,
+                    .map_err(|reason| failed(format!("{place}: {reason}")))?,
             });
         }
         Ok(held)
@@ -279,15 +282,29 @@ impl FolderStore {
         project: ProjectId,
         slug: Slug,
         milestone: &Milestone,
-    ) -> Result<Wrote, String> {
+    ) -> Result<Wrote, StoreError> {
         let place = layout::milestone_file(&project, &slug);
         let path = self.root.join(&place);
         fs::create_dir_all(self.root.join(layout::milestones(&project)))
             .and_then(|()| fs::write(&path, milestone::encode(milestone)))
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+            .map_err(|error| unavailable(&path, &error))?;
         Ok(Wrote {
             home_file: Some(place),
         })
+    }
+
+    fn minted(&self, project: ProjectId) -> Result<Slug, StoreError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let draws =
+            core::array::from_fn(|_| getrandom::u64().unwrap_or_default());
+        milestone::fresh(
+            home::UnixSecs::since_epoch(now),
+            &draws,
+            &self.kept(project)?,
+        )
+        .ok_or_else(|| failed("no slug is free for the milestone"))
     }
 }
 
@@ -300,10 +317,16 @@ impl MilestoneStore for FolderStore {
     fn open<'a>(
         &'a mut self,
         project: ProjectId,
-        slug: Slug,
         milestone: &'a Milestone,
-    ) -> Keeping<'a> {
-        Box::pin(async move { self.written(project, slug, milestone) })
+    ) -> Opening<'a> {
+        Box::pin(async move {
+            let slug = self.minted(project)?;
+            self.written(project, slug, milestone)?;
+            Ok(Record {
+                key: slug.to_string(),
+                milestone: milestone.clone(),
+            })
+        })
     }
 
     fn save<'a>(
@@ -313,7 +336,7 @@ impl MilestoneStore for FolderStore {
     ) -> Keeping<'a> {
         Box::pin(async move {
             let slug = Slug::read(&record.key).ok_or_else(|| {
-                format!("{:?} isn't a milestone slug", record.key)
+                failed(format!("{:?} isn't a milestone slug", record.key))
             })?;
             self.written(project, slug, &record.milestone)
         })
@@ -324,6 +347,12 @@ impl MilestoneStore for FolderStore {
             .map(|slug| layout::milestone_file(&project, &slug))
             .into_iter()
             .collect()
+    }
+}
+
+fn failed(reason: impl Into<String>) -> StoreError {
+    StoreError::Unavailable {
+        reason: reason.into(),
     }
 }
 
@@ -340,8 +369,9 @@ mod tests {
 
     use home::canvas::{Block, Canvas, CanvasFile, CanvasKey, CanvasName};
     use home::layout;
+    use home::milestone::{Milestone, State};
     use home::{IssueId, ProjectId, UnixMillis};
-    use home_store::{CanvasStore, Plant, StoreError};
+    use home_store::{CanvasStore, MilestoneStore, Plant, StoreError};
 
     use super::FolderStore;
 
@@ -546,6 +576,40 @@ mod tests {
             Err(StoreError::Unavailable { .. })
         ));
         assert!(matches!(store.all(), Err(StoreError::Unavailable { .. })));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_opened_milestone_gets_a_fresh_slug_that_names_its_file()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scratch = Scratch::new("milestone-open");
+        let mut store = FolderStore::new(scratch.0.clone());
+        let project = ProjectId::parse("a1b2c3").ok_or("project")?;
+        let beta = Milestone {
+            title: String::from("Beta"),
+            due: None,
+            state: State::Open,
+            description: String::new(),
+        };
+        let first = store.open(project, &beta).await?;
+        let second = store.open(project, &beta).await?;
+        let mut held: Vec<String> = store
+            .milestones(project)
+            .await?
+            .into_iter()
+            .map(|record| record.key)
+            .collect();
+        held.sort();
+        let mut opened = Vec::from([first.key.clone(), second.key.clone()]);
+        opened.sort();
+        assert_ne!(first.key, second.key);
+        assert_eq!(held, opened);
+        assert!(
+            store
+                .touches_milestone(project, &first.key)
+                .first()
+                .is_some_and(|place| scratch.0.join(place).is_file())
+        );
         Ok(())
     }
 }

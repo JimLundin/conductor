@@ -20,6 +20,7 @@ fn project(checkouts: &[&str]) -> Project {
         cloning: Cloning::Idle,
         issues: Vec::new(),
         milestones: Vec::new(),
+        milestones_failure: None,
     }
 }
 

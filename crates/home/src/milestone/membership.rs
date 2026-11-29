@@ -1,6 +1,7 @@
 use alloc::collections::BTreeMap;
 
-use serde::Serialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use super::{Record, State, named};
 use crate::flow::check::Finding;
@@ -19,7 +20,18 @@ pub struct Kept {
     pub milestones: Result<Vec<Record>, String>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
+#[schemars(rename = "MilestoneTally")]
 pub struct Tally {
     pub open: usize,
     pub closed: usize,

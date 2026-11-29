@@ -486,6 +486,7 @@ fn the_view_gives_each_project_its_checkouts_and_its_clone() {
                 cloning: Cloning::Idle,
                 issues: Vec::new(),
                 milestones: Vec::new(),
+                milestones_failure: None,
             },
             crate::Project {
                 id: id("sop"),
@@ -500,6 +501,7 @@ fn the_view_gives_each_project_its_checkouts_and_its_clone() {
                 },
                 issues: Vec::new(),
                 milestones: Vec::new(),
+                milestones_failure: None,
             },
         ]
     );

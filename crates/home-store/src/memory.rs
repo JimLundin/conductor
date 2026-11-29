@@ -8,7 +8,8 @@ use home::milestone::{Milestone, Record};
 use home::{IssueId, ProjectId, Slug};
 
 use crate::{
-    CanvasStore, Keeping, MilestoneStore, Putting, Reading, StoreError, Wrote,
+    CanvasStore, Keeping, MilestoneStore, Opening, Putting, Reading,
+    StoreError, Wrote,
 };
 
 #[derive(Debug, Default)]
@@ -153,12 +154,22 @@ impl MilestoneStore for Memory {
     fn open<'a>(
         &'a mut self,
         project: ProjectId,
-        slug: Slug,
         milestone: &'a Milestone,
-    ) -> Keeping<'a> {
+    ) -> Opening<'a> {
+        let held = self
+            .milestones
+            .range((project, String::new())..)
+            .take_while(|((of, _), _)| *of == project)
+            .count();
+        let key = Slug::new(u64::try_from(held).map_or(u64::MAX, |n| n + 1))
+            .to_string();
         self.milestones
-            .insert((project, slug.to_string()), milestone.clone());
-        Box::pin(async { Ok(Wrote::default()) })
+            .insert((project, key.clone()), milestone.clone());
+        let opened = Record {
+            key,
+            milestone: milestone.clone(),
+        };
+        Box::pin(async move { Ok(opened) })
     }
 
     fn save<'a>(
@@ -171,8 +182,11 @@ impl MilestoneStore for Memory {
             .get_mut(&(project, record.key.clone()))
             .map(|milestone| *milestone = record.milestone.clone());
         Box::pin(async move {
-            kept.map(|()| Wrote::default())
-                .ok_or_else(|| format!("no milestone {} to save", record.key))
+            kept.map(|()| Wrote::default()).ok_or_else(|| {
+                StoreError::Unavailable {
+                    reason: format!("no milestone {} to save", record.key),
+                }
+            })
         })
     }
 }

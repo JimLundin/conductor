@@ -2,7 +2,6 @@ use std::path::Path;
 
 use home::milestone::{self, Asked, Listing, membership};
 use home_files::FolderStore;
-use home_store::Wrote;
 use project_runtime::tracker::Trackers;
 
 pub fn answer(root: &Path, args: &[String]) -> Option<(String, u8)> {
@@ -53,18 +52,23 @@ async fn answered(
             let opened =
                 milestone::opened(&name, &held, title, due, &description)?;
             let context = super::context();
-            let slug =
-                milestone::fresh(context.now.secs(), &super::draws(), &held)
-                    .ok_or("no slug is free for the milestone")?;
-            let touched = trackers.touches_milestone(id, &slug.to_string());
-            kept(
+            let record = trackers.open_milestone(id, &opened).await?;
+            let touched = trackers.touches_milestone(id, &record.key);
+            let fresh: Vec<super::Prior> = touched
+                .iter()
+                .map(|place| super::Prior {
+                    place: place.clone(),
+                    bytes: None,
+                    made: None,
+                })
+                .collect();
+            committed(
                 root,
                 &touched,
                 &context.by,
                 &milestone::opening_message(&opened),
-                trackers.open_milestone(id, slug, &opened),
             )
-            .await?;
+            .map_err(|failed| super::restored(root, &fresh, failed))?;
             Ok((format!("wrote {name} milestone {:?}\n", opened.title), 0))
         }
         Asked::Close { title, reason, .. } => {
@@ -72,14 +76,25 @@ async fn answered(
                 milestone::closed(milestone::named(&name, &held, title)?)?;
             let context = super::context();
             let touched = trackers.touches_milestone(id, &closing.key);
-            kept(
-                root,
-                &touched,
-                &context.by,
-                &milestone::closing_message(&closing.milestone, &reason),
-                trackers.save_milestone(id, &closing),
-            )
-            .await?;
+            let before = touched
+                .iter()
+                .map(|place| super::prior(root, place))
+                .collect::<Result<Vec<super::Prior>, String>>()?;
+            trackers
+                .save_milestone(id, &closing)
+                .await
+                .and_then(|_| {
+                    committed(
+                        root,
+                        &touched,
+                        &context.by,
+                        &milestone::closing_message(
+                            &closing.milestone,
+                            &reason,
+                        ),
+                    )
+                })
+                .map_err(|failed| super::restored(root, &before, failed))?;
             Ok((
                 format!(
                     "closed {name} milestone {:?}\n",
@@ -91,28 +106,19 @@ async fn answered(
     }
 }
 
-async fn kept(
+fn committed(
     root: &Path,
     touched: &[String],
     by: &str,
     message: &str,
-    writing: impl Future<Output = Result<Wrote, String>>,
 ) -> Result<(), String> {
     if touched.is_empty() {
-        return writing.await.map(drop);
+        return Ok(());
     }
-    let before = touched
-        .iter()
-        .map(|place| super::prior(root, place))
-        .collect::<Result<Vec<super::Prior>, String>>()?;
-    let committed = writing.await.and_then(|wrote| {
-        let paths: Vec<String> = wrote.home_file.into_iter().collect();
-        super::opened(root)?
-            .commit(&paths, by, message)
-            .map(drop)
-            .map_err(|error| format!("committing the home: {error}"))
-    });
-    committed.map_err(|failed| super::restored(root, &before, failed))
+    super::opened(root)?
+        .commit(touched, by, message)
+        .map(drop)
+        .map_err(|error| format!("committing the home: {error}"))
 }
 
 fn shown(
