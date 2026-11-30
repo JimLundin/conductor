@@ -66,7 +66,8 @@ fn lines(text: &str) -> Vec<String> {
 
 #[test]
 fn the_link_is_read_from_what_the_cli_prints_and_a_code_goes_back() {
-    let printed = lines(include_str!("../../../../fixtures/claude/sign-in.txt"));
+    let printed =
+        lines(include_str!("../../../../fixtures/claude/sign-in.txt"));
     let flow = sign_in();
     assert_eq!(
         (
@@ -91,8 +92,9 @@ fn the_link_is_read_from_what_the_cli_prints_and_a_code_goes_back() {
 
 #[test]
 fn a_refused_code_says_so() {
-    let refused =
-        lines(include_str!("../../../../fixtures/claude/sign-in-refused.txt"));
+    let refused = lines(include_str!(
+        "../../../../fixtures/claude/sign-in-refused.txt"
+    ));
     let flow = sign_in();
     assert_eq!(
         refused
