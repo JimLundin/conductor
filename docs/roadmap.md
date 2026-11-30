@@ -214,11 +214,11 @@ What is built and what comes next. Update it in the commit that changes it.
   and a new session picks a host, then one of its instances. Pairing a
   host again replaces its ticket.
 - **The home and its projects** (home steps 3 and 4, architecture §5.4).
-  The home repository `JimLundin/home` lists each project in
-  `projects/<id>/project.toml`, its folder named by the project's id
+  The home repository `JimLundin/home` lists each project as a
+  `[projects.<id>]` table in `home.toml`, keyed by the project's id
   (name, title, remote, root commit, profiles), which `home repos` and
   the `AGENTS.md` table now read. A name is unique, and the app shows the
-  title; renaming a project is an edit of its file, and it keeps its
+  title; renaming a project is an edit of its table, and it keeps its
   checkouts and sessions. A host
   given `--home <remote>` (stored, so given once) clones it into
   `<data>/home-repo` and pulls it every five minutes, on *Sync* and before
