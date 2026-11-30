@@ -86,3 +86,8 @@ reason = "boxes recursive or large values, which predates the plain-values rule"
 path = "crates/home/src/issue/observation.rs"
 rule = "box"
 reason = "the observation holds either one complete Issue or an invalid, unavailable or deleted record; boxing only the valid payload keeps the states disjoint without fragmenting Issue or adding contradictory optional payloads"
+
+[[exception]]
+path = ".github/workflows/queue.yml"
+rule = "workflows/syntax-check"
+reason = "GitHub's workflow syntax takes concurrency.queue (max keeps up to 100 runs pending in order), which the pinned actionlint predates"
