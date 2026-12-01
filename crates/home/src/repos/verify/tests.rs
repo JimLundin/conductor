@@ -48,6 +48,7 @@ fn project(id: &str, name: &str, root: &str) -> Project {
         remote: None,
         root: String::from(root),
         profiles: Vec::new(),
+        profile_paths: BTreeMap::new(),
         provides: Vec::new(),
         backends: crate::backend::Backends::default(),
     }
@@ -93,7 +94,7 @@ fn app_verify(profile: &str) -> Verify {
         project: String::from("app"),
         profile: String::from(profile),
         commit: String::from("1a2b3c4"),
-        checkout: String::from("/h/app"),
+        package: String::from("/h/app"),
         standards: String::from("/h/standards"),
     }
 }
@@ -123,6 +124,54 @@ fn each_profile_of_a_project_level_at_its_default_head_is_verified_from_the_stan
             Verifying::Run(app_verify("rust")),
         ]
     );
+}
+
+#[test]
+fn verification_uses_declared_package_paths_or_the_checkout()
+-> Result<(), String> {
+    let standards = crate::project::read(
+        "wcyv7j",
+        &format!(
+            r#"
+name = "standards"
+title = "Standards"
+root = "{STANDARDS}"
+profiles = ["python", "rust"]
+provides = ["python", "rust"]
+[profile_paths]
+python = ["checks", "python/ordered"]
+"#
+        ),
+    )?;
+    let probes = [Probe {
+        path: String::from("standards"),
+        roots: strings(&[STANDARDS]),
+        remote: None,
+    }];
+    let runs = verifying(
+        "/h",
+        &placed(&[standards], &probes),
+        &states(&[("standards", LEVEL)]),
+        &defaults(&["standards"]),
+    );
+    let targets = runs
+        .iter()
+        .map(|run| match run {
+            Verifying::Run(verify) => {
+                Ok((verify.profile.as_str(), verify.package.as_str()))
+            }
+            Verifying::Unchecked(reason) => Err(reason.to_string()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        targets,
+        [
+            ("python", "/h/standards/checks"),
+            ("python", "/h/standards/python/ordered"),
+            ("rust", "/h/standards"),
+        ]
+    );
+    Ok(())
 }
 
 #[test]
@@ -274,7 +323,7 @@ fn a_config_failure_reads_check_sh_failed_with_its_first_stderr_line() {
     assert_eq!(
         verdict(&app_verify("rust"), &failed).map(|reason| reason.to_string()),
         Some(String::from(
-            "app: rust/check.sh failed: checks.toml: names no pinned tool \
+            "app: rust/check.sh failed on /h/app: checks.toml: names no pinned tool \
              OXFMT\n"
         ))
     );
@@ -292,6 +341,7 @@ fn a_failure_without_stderr_reads_check_sh_failed_with_its_failing_line() {
         Some(Reason::CheckFailed {
             project: String::from("app"),
             profile: String::from("rust"),
+            package: String::from("/h/app"),
             why: String::from(
                 "suites               FAIL  checks.toml: suite 4 when 1"
             ),
@@ -311,6 +361,7 @@ fn a_fail_line_without_a_missing_line_is_a_failed_check() {
         Some(Reason::CheckFailed {
             project: String::from("app"),
             profile: String::from("rust"),
+            package: String::from("/h/app"),
             why: String::from(
                 "lint                 FAIL  no recorded pass of . under 5145"
             ),

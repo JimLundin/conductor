@@ -1,4 +1,5 @@
 use crate::ProjectId;
+use alloc::collections::BTreeMap;
 use alloc::string::ToString;
 use serde::Deserialize;
 use toml::Value;
@@ -15,6 +16,7 @@ pub struct Project {
     pub remote: Option<String>,
     pub root: String,
     pub profiles: Vec<String>,
+    pub profile_paths: BTreeMap<String, Vec<String>>,
     pub provides: Vec<String>,
     pub backends: crate::backend::Backends,
 }
@@ -27,6 +29,8 @@ struct File {
     root: String,
     #[serde(default)]
     profiles: Vec<String>,
+    #[serde(default)]
+    profile_paths: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     provides: Vec<String>,
     #[serde(default)]
@@ -137,6 +141,7 @@ fn table(
 }
 
 fn project(id: ProjectId, file: File) -> Result<Project, String> {
+    validate_profile_paths(&file)?;
     Ok(Project {
         id,
         name: file.name,
@@ -144,6 +149,7 @@ fn project(id: ProjectId, file: File) -> Result<Project, String> {
         remote: file.remote,
         root: commit(file.root)?,
         profiles: file.profiles,
+        profile_paths: file.profile_paths,
         provides: file.provides,
         backends: file.backends,
     })
@@ -156,4 +162,29 @@ fn commit(root: String) -> Result<String, String> {
     (hex && matches!(root.len(), 40 | 64))
         .then_some(root)
         .ok_or_else(|| String::from("root is not a commit id"))
+}
+
+fn validate_profile_paths(file: &File) -> Result<(), String> {
+    for (profile, paths) in &file.profile_paths {
+        if !file.profiles.contains(profile) {
+            return Err(format!(
+                "profile_paths lists undeclared profile {profile:?}"
+            ));
+        }
+        if paths.is_empty() {
+            return Err(format!(
+                "profile_paths for {profile:?} must list a directory"
+            ));
+        }
+        for path in paths {
+            if path.contains([':', '\\'])
+                || path.split('/').any(|part| part.is_empty() || part == "..")
+            {
+                return Err(format!(
+                    "profile_paths for {profile:?} must be relative to the checkout: {path:?}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }

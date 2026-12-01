@@ -10,7 +10,7 @@ pub struct Verify {
     pub project: String,
     pub profile: String,
     pub commit: String,
-    pub checkout: String,
+    pub package: String,
     pub standards: String,
 }
 
@@ -54,6 +54,7 @@ pub enum Reason {
     CheckFailed {
         project: String,
         profile: String,
+        package: String,
         why: String,
     },
 }
@@ -106,14 +107,18 @@ impl fmt::Display for Reason {
                 verify.commit,
                 units.join(", "),
                 verify.profile,
-                verify.checkout,
+                verify.package,
                 verify.standards
             ),
             Self::CheckFailed {
                 project,
                 profile,
+                package,
                 why,
-            } => writeln!(out, "{project}: {profile}/check.sh failed: {why}"),
+            } => writeln!(
+                out,
+                "{project}: {profile}/check.sh failed on {package}: {why}"
+            ),
         }
     }
 }
@@ -181,23 +186,50 @@ pub fn verifying(
             project
                 .profiles
                 .iter()
-                .map(|profile| {
+                .flat_map(|profile| {
                     match provider(placed, name, profile, states, defaults) {
-                        Provider::Not(reason) => Verifying::Unchecked(reason),
-                        Provider::At(standards) => Verifying::Run(Verify {
-                            project: name.clone(),
-                            profile: profile.clone(),
-                            commit: String::from(
-                                commit.get(..7).unwrap_or(commit),
-                            ),
-                            checkout: joined(home, path),
-                            standards: joined(home, standards),
-                        }),
+                        Provider::Not(reason) => {
+                            Vec::from([Verifying::Unchecked(reason)])
+                        }
+                        Provider::At(standards) => profile_runs(
+                            project,
+                            profile,
+                            commit,
+                            &joined(home, path),
+                            &joined(home, standards),
+                        ),
                     }
                 })
                 .collect()
         })
         .collect()
+}
+
+fn profile_runs(
+    project: &Placed,
+    profile: &str,
+    commit: &str,
+    checkout: &str,
+    standards: &str,
+) -> Vec<Verifying> {
+    let run = |package| {
+        Verifying::Run(Verify {
+            project: project.name.clone(),
+            profile: String::from(profile),
+            commit: String::from(commit.get(..7).unwrap_or(commit)),
+            package,
+            standards: String::from(standards),
+        })
+    };
+    project.profile_paths.get(profile).map_or_else(
+        || Vec::from([run(String::from(checkout))]),
+        |paths| {
+            paths
+                .iter()
+                .map(|path| run(joined(checkout, path)))
+                .collect()
+        },
+    )
 }
 
 fn level<'a>(
@@ -331,6 +363,7 @@ pub fn verdict(verify: &Verify, ran: &Ran) -> Option<Reason> {
     Some(Reason::CheckFailed {
         project: verify.project.clone(),
         profile: verify.profile.clone(),
+        package: verify.package.clone(),
         why: String::from(why.trim_end()),
     })
 }

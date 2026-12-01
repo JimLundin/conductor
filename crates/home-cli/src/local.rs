@@ -94,7 +94,7 @@ fn verdicts(root: &Path, here: &Here) -> String {
 fn verified(verify: &Verify) -> Ran {
     Command::new("bash")
         .arg(format!("{}/check.sh", verify.profile))
-        .args(["commit", "--verify", &verify.checkout])
+        .args(["commit", "--verify", &verify.package])
         .current_dir(&verify.standards)
         .stdin(Stdio::null())
         .output()

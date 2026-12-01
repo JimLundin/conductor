@@ -21,6 +21,7 @@ fn project(id: &str, name: &str, root: &str, remote: Option<&str>) -> Project {
         remote: remote.map(String::from),
         root: String::from(root),
         profiles: Vec::new(),
+        profile_paths: BTreeMap::new(),
         provides: Vec::new(),
         backends: crate::backend::Backends::default(),
     }
