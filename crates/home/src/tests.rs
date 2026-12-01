@@ -42,6 +42,7 @@ fn project(name: &str, remote: Option<&str>) -> Project {
         remote: remote.map(String::from),
         root: String::from(ROOT),
         profiles: Vec::from([String::from("rust")]),
+        profile_paths: BTreeMap::new(),
         provides: Vec::new(),
         backends: crate::backend::Backends::default(),
     }
@@ -88,6 +89,34 @@ fn a_project_table_gives_every_field_and_skips_ones_it_doesnt_know() {
             ..project("sop", None)
         })
     );
+}
+
+#[test]
+fn profile_paths_require_a_declared_profile_and_relative_directories() {
+    for entry in [
+        r#"python = ["checks"]"#,
+        "rust = []",
+        r#"rust = [""]"#,
+        r#"rust = ["/outside"]"#,
+        r#"rust = ["C:/outside"]"#,
+        r#"rust = ["nested/../../outside"]"#,
+    ] {
+        let config = format!(
+            r#"
+name = "standards"
+title = "Standards"
+root = "{ROOT}"
+profiles = ["rust"]
+[profile_paths]
+{entry}
+"#
+        );
+        assert!(
+            parse(X, &config)
+                .is_err_and(|error| error.starts_with("profile_paths")),
+            "{entry}"
+        );
+    }
 }
 
 #[test]

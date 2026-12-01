@@ -44,6 +44,7 @@ pub struct Placed {
     pub remote: Option<String>,
     pub checkouts: Vec<String>,
     pub profiles: Vec<String>,
+    pub profile_paths: BTreeMap<String, Vec<String>>,
     pub provides: Vec<String>,
 }
 
@@ -55,6 +56,7 @@ pub fn placed(projects: &[Project], probes: &[Probe]) -> Vec<Placed> {
             name: project.name.clone(),
             remote: project.remote.clone(),
             profiles: project.profiles.clone(),
+            profile_paths: project.profile_paths.clone(),
             provides: project.provides.clone(),
             checkouts: probes
                 .iter()
