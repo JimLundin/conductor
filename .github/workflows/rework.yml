@@ -40,7 +40,9 @@ jobs:
           receipt=$(gh api "$repo/commits/$QUEUED/status" \
             --jq '.statuses[] | select(.context == "queue") | [.state, .target_url, .description] | @tsv')
           IFS=$'\t' read -r state target description <<<"$receipt"
-          [[ "$state" != success ]] || exit 0
+          if [[ "$state" == success && "$description" =~ ^landed\ at\ [a-f0-9]{40},\ Pages\ deployed$ ]]; then
+            exit 0
+          fi
           if [[ "$state" == failure && ( "$target" != "$RUN_URL" || "$description" != "${DESCRIPTION:0:140}" ) ]]; then
             exit 0
           fi

@@ -117,8 +117,10 @@ jobs:
         run: |
           [[ "$QUEUED" =~ ^[a-f0-9]{40}$ && "$LANDED" =~ ^[a-f0-9]{40}$ ]]
           previous=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
-            --jq '.statuses[] | select(.context == "queue") | .state')
-          [[ "$previous" != success ]] || exit 0
+            --jq '.statuses[] | select(.context == "queue") | "\(.state) \(.description)"')
+          if [[ "$previous" =~ ^success\ landed\ at\ [a-f0-9]{40},\ Pages\ deployed$ ]]; then
+            exit 0
+          fi
           state=failure
           if [[ "$DEPLOY" == success ]]; then
             state=success
