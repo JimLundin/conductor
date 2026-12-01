@@ -51,7 +51,7 @@ async fn add_commit(path: &Path, message: &str) -> Outcome {
     Ok(())
 }
 
-const FLOW: &str = include_str!("../../../home/src/flow/test-flow.toml");
+const FLOW: &str = include_str!("../../../../fixtures/home/test-flow.toml");
 const PROJECT: &str = "7w85je";
 fn slug(text: &str) -> Result<IssueId, &'static str> {
     home::tracker::Issuer::MARKDOWN.read(text).ok_or("issue id")

@@ -13,12 +13,13 @@ path = "src/main.rs"
 layer = "shell"
 
 [dependencies]
-adapters = { path = "../adapters" }
-github-api = { path = "../github-api" }
-home = { path = "../home" }
-home-store = { path = "../home-store" }
-project-runtime = { path = "../project-runtime" }
-vcs-git2 = { path = "../vcs-git2" }
+adapters.workspace = true
+github-api.workspace = true
+home.workspace = true
+home-cli.workspace = true
+home-store.workspace = true
+project-runtime.workspace = true
+vcs-git2.workspace = true
 rpassword = "7.4.0"
 zeroize = "1.8.2"
 anyhow.workspace = true

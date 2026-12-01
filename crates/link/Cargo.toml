@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 agents = { path = "../agents" }
 data-encoding.workspace = true
-home = { path = "../home" }
+home.workspace = true
 host = { path = "../host" }
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "uuid1"] }
 serde.workspace = true
@@ -19,11 +19,11 @@ thiserror.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
-github = { path = "../github" }
-github-api = { path = "../github-api" }
-home-files = { path = "../home-files" }
-home-store = { path = "../home-store" }
-project-runtime = { path = "../project-runtime" }
+github.workspace = true
+github-api.workspace = true
+home-files.workspace = true
+home-store.workspace = true
+project-runtime.workspace = true
 tempfile = "3.27.0"
 postcard = { version = "1.1.3", default-features = false, features = ["alloc"] }
 
