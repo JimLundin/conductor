@@ -22,7 +22,7 @@ session index can be replaced only when its tree equals the previous
 session tip or the candidate. Partial staging in the session is a refusal.
 
 This preserves the current operations in
-[workspace/plan.rs](../../../crates/host/src/workspace/plan.rs). Its
+[workspace/plan.rs](https://github.com/JimLundin/conductor/blob/186fc0ea87d3aa96044c249b2b8027ff85787b4a/crates/host/src/workspace/plan.rs). Its
 `snapshot` first retains the candidate, then calls `sync_index`, then
 conditionally updates the session branch. It has no durable installation
 intent between those effects. The new probe supplies evidence for that
@@ -56,7 +56,7 @@ on this Linux filesystem. It does not establish storage durability.
 
 ## Required current configuration
 
-The current [Git shell](../../../crates/daemon/src/workspace.rs) removes
+The current [Git shell](https://github.com/JimLundin/conductor/blob/186fc0ea87d3aa96044c249b2b8027ff85787b4a/crates/daemon/src/workspace.rs) removes
 inherited `GIT_*` variables, disables hooks and fsmonitor, sets
 `GIT_TERMINAL_PROMPT=0`, and supplies Conductor's commit identity. It uses
 Git's normal config and attributes for capture and `merge-tree
