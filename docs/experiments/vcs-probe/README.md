@@ -159,7 +159,7 @@ These links pin the source version used by the probe:
   make HTTPS and SSH explicit transport choices.
 
 Conductor's comparison points are
-[`workspace/plan.rs`](../../../crates/host/src/workspace/plan.rs) and
-[`workspace.rs`](../../../crates/daemon/src/workspace.rs). The prototype
+[`workspace/plan.rs`](https://github.com/JimLundin/conductor/blob/186fc0ea87d3aa96044c249b2b8027ff85787b4a/crates/host/src/workspace/plan.rs) and
+[`workspace.rs`](https://github.com/JimLundin/conductor/blob/186fc0ea87d3aa96044c249b2b8027ff85787b4a/crates/daemon/src/workspace.rs). The prototype
 keeps its recovery decisions in a data-only `no_std` core and its repository
 operations in the executable.

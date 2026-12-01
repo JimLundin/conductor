@@ -111,24 +111,24 @@ fsmonitor; standards checks should remain explicit project operations.
 
 These observations refer to Conductor commit `423fe3d0`.
 
-- [The issue model](../crates/home/src/issue/model.rs) already has domain
+- [The issue model](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/issue/model.rs) already has domain
   operations for fields, status moves, notes and checklists. Its kinds,
   stages and rules come from the home's `flow.toml`.
-- [Snapshot](../crates/home/src/flow/snapshot.rs) and
-  [graph reading](../crates/home/src/flow/graph.rs) still consume issue
-  files. [Command results](../crates/home/src/flow/command.rs) produce
+- [Snapshot](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/flow/snapshot.rs) and
+  [graph reading](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/flow/graph.rs) still consume issue
+  files. [Command results](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/flow/command.rs) produce
   complete file writes. Replacing filesystem calls alone would keep
   Markdown storage inside the domain interface.
-- [Issue delivery](../crates/home/src/issue/operation.rs) records edits,
+- [Issue delivery](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/issue/operation.rs) records edits,
   creates commits and retries delivery through Git. Both
-  [the CLI](../crates/home-cli/src/main.rs) and
-  [the daemon](../crates/daemon/src/home.rs) must use the new issue backend.
-- [Workspace plans](../crates/host/src/workspace/plan.rs) already describe
+  [the CLI](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home-cli/src/main.rs) and
+  [the daemon](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/daemon/src/home.rs) must use the new issue backend.
+- [Workspace plans](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/host/src/workspace/plan.rs) already describe
   worktree, snapshot and landing operations. The
-  [daemon](../crates/daemon/src/workspace.rs) runs their Git commands.
+  [daemon](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/daemon/src/workspace.rs) runs their Git commands.
   [Architecture decision D7](architecture.md) chose Git's executable to
   retain its worktree, hook and configuration behavior.
-- [The landing queue](../.github/workflows/queue.yml) consumes `queue/*`
+- [The landing queue](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/.github/workflows/queue.yml) consumes `queue/*`
   branches and reports a `queue` commit status. It is a custom Actions
   workflow. The project's [instructions](../AGENTS.md) prohibit opening
   pull requests.
@@ -148,9 +148,9 @@ and local merges. It will use a Rust library, as the owner requested.
 The git2 adapter brings a C dependency through libgit2. It must also
 replace Git subprocesses in home synchronization and repository discovery.
 This includes the command syntax in
-[checkout probing](../crates/home/src/checkout.rs) and the generic Git helper
-used by [home-files](../crates/home-files/src/lib.rs) and
-[the local CLI](../crates/home-cli/src/local.rs). Replace these with typed
+[checkout probing](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home/src/checkout.rs) and the generic Git helper
+used by [home-files](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home-files/src/lib.rs) and
+[the local CLI](https://github.com/JimLundin/conductor/blob/423fe3d034deb77e0c225e288b0f2325e09f15ae/crates/home-cli/src/local.rs). Replace these with typed
 observations through the same local Git adapter.
 
 The repository hosting backend reads checks, commit statuses and workflow
