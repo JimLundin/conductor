@@ -271,100 +271,97 @@ fn only_checkouts_of_projects_with_or_providing_profiles_are_asked_their_default
     assert_eq!(asks(&home(&[], &[])), [] as [&str; 0]);
 }
 
-fn ran(passed: bool, out: &str, err: &str) -> Ran {
+fn ran(exit: i32, out: &str, err: &str) -> Ran {
     Ran {
-        passed,
-        out: String::from(out),
+        exit: Some(exit),
+        out: out.as_bytes().to_vec(),
         err: String::from(err),
     }
 }
 
 #[test]
 fn a_head_with_every_commit_unit_recorded_shows_no_report() {
-    let passed =
-        ran(true, "format               ok    passed (recorded)\n", "");
+    let passed = ran(
+        0,
+        r#"{"status":"proven","missing":[],"checks":[],"suites":[]}"#,
+        "irrelevant FAIL revised summary",
+    );
     assert_eq!(verdict(&app_verify("python"), &passed), None);
 }
 
 #[test]
-fn no_recorded_pass_lines_name_their_units_once_and_the_command_to_run() {
+fn missing_passes_name_checks_and_suites_once_and_suggest_the_command_to_run() {
     let missing = ran(
-        false,
-        "format               ok    passed (recorded)\n\
-         purity               FAIL  not yet\n\
-         missing . purity 3665a1b2c3d4e5f60718293a4b5c6d7e8f901234\n\
-         unused               FAIL  not yet\n\
-         missing . unused -\n\
-         unused               FAIL  not yet\n\
-         missing web unused 70aa1b2c3d4e5f60718293a4b5c6d7e8f9012345\n\
-         tier: commit, logs: /tmp/x\n",
-        "",
+        1,
+        r#"{"status":"missing","missing":[
+            {"scope":".","unit":"purity","key":"3665a1b2c3d4e5f60718293a4b5c6d7e8f901234"},
+            {"scope":".","unit":"web","key":"-"},
+            {"scope":"web app","unit":"web","key":"70aa1b2c3d4e5f60718293a4b5c6d7e8f9012345"}
+        ],"checks":["purity"],"suites":["web"]}"#,
+        "irrelevant FAIL revised summary",
     );
     assert_eq!(
         verdict(&app_verify("python"), &missing)
             .map(|reason| reason.to_string()),
-        Some(String::from(
-            "app: no recorded `commit` pass for python at 1a2b3c4 (purity, \
-             unused); fix: run `python/check.sh commit /h/app` from \
-             /h/standards\n"
-        ))
+        Some(String::from(concat!(
+            "app: no recorded `commit` pass for python at 1a2b3c4 (purity, ",
+            "web); fix: run `python/check.sh commit /h/app` from /h/standards\n"
+        )))
     );
 }
 
 #[test]
-fn a_config_failure_reads_check_sh_failed_with_its_first_stderr_line() {
+fn a_verifier_error_reports_the_diagnostics() {
     let failed = ran(
-        false,
-        "suites               FAIL  checks.toml: names no pinned tool OXFMT\n\
-         lint                 FAIL  no recorded pass of . under 5145\n\
-         missing . lint 51451b2c3d4e5f60718293a4b5c6d7e8f9012345\n",
+        2,
+        r#"{"status":"error","missing":[],"checks":[],"suites":[]}"#,
         "\nchecks.toml: names no pinned tool OXFMT\nmore\n",
     );
     assert_eq!(
         verdict(&app_verify("rust"), &failed).map(|reason| reason.to_string()),
         Some(String::from(
-            "app: rust/check.sh failed on /h/app: checks.toml: names no pinned tool \
-             OXFMT\n"
+            "app: rust/check.sh failed on /h/app: checks.toml: names no pinned tool OXFMT\nmore\n"
         ))
     );
 }
 
 #[test]
-fn a_failure_without_stderr_reads_check_sh_failed_with_its_failing_line() {
-    let failed = ran(
-        false,
-        "suites               FAIL  checks.toml: suite 4 when 1\n",
-        "",
-    );
-    assert_eq!(
-        verdict(&app_verify("rust"), &failed),
-        Some(Reason::CheckFailed {
-            project: String::from("app"),
-            profile: String::from("rust"),
-            package: String::from("/h/app"),
-            why: String::from(
-                "suites               FAIL  checks.toml: suite 4 when 1"
+fn malformed_or_inconsistent_plans_fail_verification() {
+    for (exit, out) in [
+        (0, "format  ok    passed (recorded)"),
+        (0, r#"["proven",[],[],[]]"#),
+        (
+            1,
+            r#"{"status":"missing","missing":[[".","lint","-"]],"checks":["lint"],"suites":[]}"#,
+        ),
+        (
+            1,
+            r#"{"status":"missing","missing":[{"scope":".","unit":"lint,format","key":"-"}],"checks":["lint,format"],"suites":[]}"#,
+        ),
+        (0, r#"{"status":"proven","missing":[],"checks":[]}"#),
+        (
+            0,
+            r#"{"status":"proven","missing":[],"checks":[],"suites":[]} {}"#,
+        ),
+        (
+            0,
+            r#"{"status":"missing","missing":[],"checks":[],"suites":[]}"#,
+        ),
+        (
+            1,
+            r#"{"status":"proven","missing":[],"checks":[],"suites":[]}"#,
+        ),
+        (
+            1,
+            r#"{"status":"missing","missing":[],"checks":["lint"],"suites":[]}"#,
+        ),
+    ] {
+        assert!(
+            matches!(
+                verdict(&app_verify("rust"), &ran(exit, out, "")),
+                Some(Reason::CheckFailed { .. })
             ),
-        })
-    );
-}
-
-#[test]
-fn a_fail_line_without_a_missing_line_is_a_failed_check() {
-    let failed = ran(
-        false,
-        "lint                 FAIL  no recorded pass of . under 5145\n",
-        "",
-    );
-    assert_eq!(
-        verdict(&app_verify("rust"), &failed),
-        Some(Reason::CheckFailed {
-            project: String::from("app"),
-            profile: String::from("rust"),
-            package: String::from("/h/app"),
-            why: String::from(
-                "lint                 FAIL  no recorded pass of . under 5145"
-            ),
-        })
-    );
+            "{exit}: {out}"
+        );
+    }
 }

@@ -94,19 +94,19 @@ fn verdicts(root: &Path, here: &Here) -> String {
 fn verified(verify: &Verify) -> Ran {
     Command::new("bash")
         .arg(format!("{}/check.sh", verify.profile))
-        .args(["commit", "--verify", &verify.package])
+        .args(["commit", "--verify-plan", &verify.package])
         .current_dir(&verify.standards)
         .stdin(Stdio::null())
         .output()
         .map_or_else(
             |err| Ran {
-                passed: false,
-                out: String::new(),
+                exit: None,
+                out: Vec::new(),
                 err: format!("bash: {err}"),
             },
             |output| Ran {
-                passed: output.status.success(),
-                out: String::from_utf8_lossy(&output.stdout).into_owned(),
+                exit: output.status.code(),
+                out: output.stdout,
                 err: String::from_utf8_lossy(&output.stderr).into_owned(),
             },
         )

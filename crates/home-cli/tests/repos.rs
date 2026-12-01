@@ -165,10 +165,16 @@ fn verify(root: &Path) -> std::io::Result<(String, Option<i32>)> {
     ))
 }
 
-const CHECK: &str = "[ -e \"$3.passed\" ] && exit 0\n\
-    echo 'lint                 FAIL  not yet'\n\
-    echo 'missing . lint 5145a1b2c3d4e5f60718293a4b5c6d7e8f901234'\n\
-    exit 1\n";
+const CHECK: &str = r#"
+    [ "$2" = "--verify-plan" ] || exit 2
+    if [ -e "$3.passed" ]; then
+        echo '{"status":"proven","missing":[],"checks":[],"suites":[]}'
+        exit 0
+    fi
+    echo 'whatever wording the verifier printed' >&2
+    echo '{"status":"missing","missing":[{"scope":".","unit":"lint","key":"5145a1b2c3d4e5f60718293a4b5c6d7e8f901234"}],"checks":["lint"],"suites":[]}'
+    exit 1
+"#;
 
 #[test]
 fn verify_exits_nonzero_on_a_missing_pass_and_zero_on_every_pass()

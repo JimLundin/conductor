@@ -1,8 +1,9 @@
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use core::fmt;
 
 use super::Placed;
 use crate::prelude::*;
+use serde::Deserialize;
 use vcs::status::Checkout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,8 +23,8 @@ pub enum Verifying {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ran {
-    pub passed: bool,
-    pub out: String,
+    pub exit: Option<i32>,
+    pub out: Vec<u8>,
     pub err: String,
 }
 
@@ -313,58 +314,128 @@ fn joined(home: &str, path: &str) -> String {
     }
 }
 
-fn failing(line: &str) -> Option<&str> {
-    let mut words = line.split_whitespace();
-    let unit = words.next()?;
-    (words.next()? == "FAIL").then_some(unit)
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PlanStatus {
+    Proven,
+    Missing,
+    Error,
 }
 
-fn missing(line: &str) -> Option<&str> {
-    let mut fields = line.strip_prefix("missing ")?.split(' ');
-    let (_scope, unit, key) = (fields.next()?, fields.next()?, fields.next()?);
-    let keyed = key == "-"
-        || (key.len() == 40
-            && key.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    (keyed && fields.next().is_none()).then_some(unit)
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum MissingPass {
+    At {
+        scope: String,
+        unit: String,
+        key: String,
+    },
+}
+
+impl MissingPass {
+    fn unit(&self) -> &str {
+        let Self::At { unit, .. } = self;
+        unit
+    }
+
+    fn valid(&self) -> bool {
+        let Self::At { scope, unit, key } = self;
+        let mut name = unit.bytes();
+        !scope.is_empty()
+            && name.next().is_some_and(|byte| byte.is_ascii_lowercase())
+            && name.all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || byte == b'-'
+            })
+            && (key == "-"
+                || (key.len() == 40
+                    && key.bytes().all(|byte| byte.is_ascii_hexdigit())))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Plan {
+    Report {
+        status: PlanStatus,
+        missing: Vec<MissingPass>,
+        checks: Vec<String>,
+        suites: Vec<String>,
+    },
+}
+
+impl Plan {
+    fn agrees_with(&self, exit: Option<i32>) -> bool {
+        let Self::Report {
+            status,
+            missing,
+            checks,
+            suites,
+        } = self;
+        match (status, exit) {
+            (PlanStatus::Proven, Some(0)) | (PlanStatus::Error, Some(2)) => {
+                missing.is_empty() && checks.is_empty() && suites.is_empty()
+            }
+            (PlanStatus::Missing, Some(1)) => {
+                let selected: BTreeSet<_> =
+                    checks.iter().chain(suites).map(String::as_str).collect();
+                let units: BTreeSet<_> =
+                    missing.iter().map(MissingPass::unit).collect();
+                !units.is_empty()
+                    && selected == units
+                    && missing.iter().all(MissingPass::valid)
+            }
+            _ => false,
+        }
+    }
+}
+
+fn units(missing: &[MissingPass]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    missing
+        .iter()
+        .map(MissingPass::unit)
+        .filter(|unit| seen.insert(*unit))
+        .map(String::from)
+        .collect()
 }
 
 #[must_use]
 pub fn verdict(verify: &Verify, ran: &Ran) -> Option<Reason> {
-    if ran.passed {
-        return None;
-    }
-    let units = ran.out.lines().filter_map(missing).fold(
-        Vec::new(),
-        |mut units, unit| {
-            if !units.iter().any(|named: &String| named == unit) {
-                units.push(String::from(unit));
-            }
-            units
-        },
-    );
-    let unexplained = |line: &&str| {
-        failing(line)
-            .is_some_and(|unit| !units.iter().any(|named| named == unit))
+    let plan: Option<Plan> = serde_json::from_slice(&ran.out)
+        .ok()
+        .filter(|plan: &Plan| plan.agrees_with(ran.exit));
+    let diagnostic = ran.err.trim();
+    let why = match plan {
+        Some(Plan::Report {
+            status: PlanStatus::Proven,
+            ..
+        }) => return None,
+        Some(Plan::Report {
+            status: PlanStatus::Missing,
+            missing,
+            ..
+        }) => {
+            return Some(Reason::Missing {
+                verify: verify.clone(),
+                units: units(&missing),
+            });
+        }
+        Some(_) if diagnostic.is_empty() => {
+            String::from("it exited without saying why")
+        }
+        Some(_) => String::from(diagnostic),
+        None if diagnostic.is_empty() => {
+            String::from("invalid verification plan")
+        }
+        None => format!("invalid verification plan\n{diagnostic}"),
     };
-    let first_failing = ran.out.lines().find(unexplained);
-    if !units.is_empty() && first_failing.is_none() {
-        return Some(Reason::Missing {
-            verify: verify.clone(),
-            units,
-        });
-    }
-    let why = ran
-        .err
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .or(first_failing)
-        .unwrap_or("it exited without saying why");
     Some(Reason::CheckFailed {
         project: verify.project.clone(),
         profile: verify.profile.clone(),
         package: verify.package.clone(),
-        why: String::from(why.trim_end()),
+        why,
     })
 }
 
