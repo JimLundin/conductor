@@ -30,6 +30,7 @@ use home::{
 };
 use home::{Found, Stored};
 use home_store::{CanvasStore, Kept};
+use host::catalog::{retarget, same_catalog};
 use host::registry::InHome;
 use host::session::{SessionDirectory, SessionRefusal, StartAt};
 use issue_file::{read_issue, write_issue};
@@ -346,9 +347,9 @@ impl Actor {
                 .unwrap_or(clones)
                 .to_string_lossy()
                 .into_owned(),
-            remote: stored.remote(remote).map(catalog_move::retarget),
+            remote: stored.remote(remote).map(retarget),
             known: stored.known(),
-            previous_remote: stored.remote.map(catalog_move::retarget),
+            previous_remote: stored.remote.map(retarget),
             destination: None,
             host,
             data_dir,
@@ -647,7 +648,7 @@ impl Actor {
         if sync::queue_needs_check(previous.as_deref(), address)
             && !previous
                 .as_deref()
-                .is_some_and(|old| catalog_move::same_catalog(old, address))
+                .is_some_and(|old| same_catalog(old, address))
             && !load_edits(&self.edits_at)?.is_empty()
         {
             return Err(String::from(
@@ -1186,7 +1187,7 @@ impl Destination {
             })?;
         let origin_address = remote_address(clone, &origin)?;
         if !sync::same_remote(&origin_address, &remote)
-            && !catalog_move::same_catalog(&origin_address, &remote)
+            && !same_catalog(&origin_address, &remote)
         {
             return Err(String::from(
                 "the existing home checkout belongs to a different remote",

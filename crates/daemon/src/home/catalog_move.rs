@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use host::catalog::{is_catalog, is_legacy, push_retarget};
+
 use super::{
     Destination, ancestor, commit_of, remote_failure, run, text,
     verify_checkout_path,
@@ -7,81 +9,15 @@ use super::{
 
 const BACKUPS: &str = "refs/conductor/catalog-move-backup";
 
-fn github_path(remote: &str) -> Option<(&str, &str, &str)> {
-    let (scheme, authority, path) =
-        if let Some((scheme, address)) = remote.split_once("://") {
-            let (authority, path) = address.split_once('/')?;
-            (scheme, authority, path)
-        } else {
-            let (authority, path) = remote.split_once(':')?;
-            ("ssh", authority, path)
-        };
-    if authority.contains(['/', '\\'])
-        || authority.chars().any(char::is_whitespace)
-    {
-        return None;
-    }
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let lower_host = host.to_ascii_lowercase();
-    let github = match scheme {
-        "https" => {
-            matches!(lower_host.as_str(), "github.com" | "github.com:443")
-        }
-        "ssh" => matches!(
-            lower_host.as_str(),
-            "github.com" | "github.com:22" | "ssh.github.com:443"
-        ),
-        _ => false,
-    };
-    let original = path.trim_end_matches('/');
-    let (repository, suffix) = original
-        .rsplit_once('.')
-        .filter(|(_, suffix)| suffix.eq_ignore_ascii_case("git"))
-        .map_or((original, ""), |(repository, _)| (repository, ".git"));
-    github.then_some((&remote[..remote.len() - path.len()], repository, suffix))
-}
-
-fn matches_repository(remote: &str, repository: &str) -> bool {
-    github_path(remote)
-        .is_some_and(|(_, path, _)| path.eq_ignore_ascii_case(repository))
-}
-
-fn legacy(remote: &str) -> bool {
-    matches_repository(remote, "JimLundin/home")
-}
-
-fn catalog(remote: &str) -> bool {
-    matches_repository(remote, "JimLundin/catalog")
-}
-
-pub(super) fn retarget(remote: String) -> String {
-    if let Some((prefix, project, suffix)) = github_path(&remote)
-        && project.eq_ignore_ascii_case("JimLundin/home")
-    {
-        return format!("{prefix}JimLundin/catalog{suffix}");
-    }
-    remote
-}
-
-pub(super) fn same_catalog(left: &str, right: &str) -> bool {
-    catalog(left) && catalog(right)
-}
-
 pub(super) async fn git(
     path: &Path,
     remote: &str,
     args: &[&str],
 ) -> Result<(), String> {
-    if !catalog(remote) {
+    if !is_catalog(remote) {
         return run(path, args).await;
     }
-    let expanded = if args.first() == Some(&"push") {
-        push_url(path, remote).await?
-    } else {
-        fetch_url(path, remote).await?
-    };
+    let expanded = expanded_url(path, remote, args).await?;
     let scoped = format!("http.{expanded}.followRedirects=false");
     let mut guarded = vec!["-c", "http.followRedirects=false"];
     if expanded.starts_with("https://") {
@@ -91,6 +27,18 @@ pub(super) async fn git(
     run(path, &guarded)
         .await
         .map_err(|reason| remote_failure(&expanded, &reason))
+}
+
+async fn expanded_url(
+    path: &Path,
+    remote: &str,
+    args: &[&str],
+) -> Result<String, String> {
+    if args.first() == Some(&"push") {
+        push_url(path, remote).await
+    } else {
+        fetch_url(path, remote).await
+    }
 }
 
 async fn fetch_url(path: &Path, remote: &str) -> Result<String, String> {
@@ -117,7 +65,7 @@ async fn push_url(path: &Path, remote: &str) -> Result<String, String> {
 }
 
 fn verify_catalog(expanded: String) -> Result<String, String> {
-    if catalog(&expanded) {
+    if is_catalog(&expanded) {
         Ok(expanded)
     } else {
         Err(String::from(
@@ -130,7 +78,7 @@ pub(super) async fn move_origin(
     clone: &Path,
     remote: &str,
 ) -> Result<(), String> {
-    if !catalog(remote) {
+    if !is_catalog(remote) {
         return Ok(());
     }
     verify_checkout_path(clone).await?;
@@ -139,9 +87,13 @@ pub(super) async fn move_origin(
         .map_err(|_| {
             String::from("the existing home checkout has no origin")
         })?;
-    if !legacy(&origin) {
+    if !is_legacy(&origin) {
         return Ok(());
     }
+    migrate(clone, remote).await
+}
+
+async fn migrate(clone: &Path, remote: &str) -> Result<(), String> {
     let destination =
         Destination::for_checkout(clone, remote.to_owned()).await?;
     push_url(clone, remote).await?;
@@ -149,18 +101,11 @@ pub(super) async fn move_origin(
         text(clone, &["config", "--get-all", "remote.origin.pushurl"])
             .await
             .ok();
-    if configured_push
-        .as_deref()
-        .is_some_and(|url| !legacy(url) && !catalog(url))
-    {
-        return Err(String::from(
-            "the old home checkout has a different origin push URL",
-        ));
-    }
+    let moved = push_retarget(configured_push)?;
     check_history(clone, &destination).await?;
-    if let Some(push_url) = configured_push.filter(|url| legacy(url)) {
-        let moved = retarget(push_url);
-        run(clone, &["remote", "set-url", "--push", "origin", &moved]).await?;
+    if let Some(push_url) = moved {
+        run(clone, &["remote", "set-url", "--push", "origin", &push_url])
+            .await?;
     }
     run(clone, &["remote", "set-url", "origin", remote]).await
 }
@@ -196,6 +141,11 @@ async fn check_history(
             "catalog does not contain the old home checkout's origin commit",
         ));
     }
+    require_clean(clone).await?;
+    back_up(clone, incoming.as_deref()).await
+}
+
+async fn require_clean(clone: &Path) -> Result<(), String> {
     let dirty = text(clone, &["status", "--porcelain"])
         .await
         .map_err(|error| error.to_string())?;
@@ -204,10 +154,14 @@ async fn check_history(
             "save the old home checkout's uncommitted changes before moving to catalog",
         ));
     }
+    Ok(())
+}
+
+async fn back_up(clone: &Path, incoming: Option<&str>) -> Result<(), String> {
     let local = commit_of(clone, "HEAD").await.ok_or_else(|| {
         String::from("the old home checkout has no local commit")
     })?;
-    if !ancestor(clone, Some(&local), incoming.as_deref()).await {
+    if !ancestor(clone, Some(&local), incoming).await {
         let backup = format!("{BACKUPS}/{local}");
         run(clone, &["update-ref", &backup, &local]).await?;
     }

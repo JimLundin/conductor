@@ -3,6 +3,7 @@
 extern crate alloc;
 
 pub mod assignment;
+pub mod catalog;
 pub mod finish;
 pub mod fleet;
 mod json;
