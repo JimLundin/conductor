@@ -1,0 +1,73 @@
+name: Record interrupted landings
+
+on:
+  workflow_run:
+    workflows: [Land queued branches on main, Deploy the web app to GitHub Pages]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    if: >-
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      (github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'timed_out')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    outputs:
+      queued: ${{ steps.report.outputs.queued }}
+      description: ${{ steps.report.outputs.description }}
+    steps:
+      - id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          queued=
+          landed=
+          if [[ "$WORKFLOW" == "Land queued branches on main" && "$EVENT" == push && "$BRANCH" == queue/* ]]; then
+            queued=$COMMIT
+          elif [[ "$WORKFLOW" == "Deploy the web app to GitHub Pages" && "$EVENT" == workflow_dispatch && "$BRANCH" == main && "$TITLE" =~ ^Deploy\ queued\ ([a-f0-9]{40})\ at\ ([a-f0-9]{40})$ ]]; then
+            queued=${BASH_REMATCH[1]}
+            landed=${BASH_REMATCH[2]}
+          fi
+          [[ "$queued" =~ ^[a-f0-9]{40}$ ]] || exit 0
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$queued/status" \
+            --jq '.statuses[] | select(.context == "queue") | [.state, .target_url, .description] | @tsv')
+          IFS=$'\t' read -r state target description <<<"$latest"
+          [[ "$state" != success ]] || exit 0
+          if [[ -n "$landed" && "$description" == "landed at $landed, awaiting Pages" ]]; then
+            description="landed at $landed, Pages $CONCLUSION"
+          elif [[ -z "$landed" && ( -z "$latest" || "$target" == "$RUN_URL" ) ]]; then
+            if [[ "$description" =~ ^landed\ at\ ([a-f0-9]{40}),\ awaiting\ Pages$ ]]; then
+              description="landed at ${BASH_REMATCH[1]}, Pages handoff $CONCLUSION"
+            else
+              description="landing $CONCLUSION"
+            fi
+          else
+            exit 0
+          fi
+          echo "queued=$queued" >>"$GITHUB_OUTPUT"
+          echo "description=$description" >>"$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$queued" -f context=queue \
+            -f state=failure -f description="$description" -f target_url="$RUN_URL"
+
+  rework:
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.queued != '' }}
+    uses: ./.github/workflows/rework.yml
+    permissions:
+      issues: write
+      statuses: read
+    with:
+      queued: ${{ needs.report.outputs.queued }}
+      description: ${{ needs.report.outputs.description }}
+      run-url: ${{ github.event.workflow_run.html_url }}

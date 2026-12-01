@@ -1,0 +1,51 @@
+name: Open landing rework
+
+on:
+  workflow_call:
+    inputs:
+      queued:
+        required: true
+        type: string
+      description:
+        required: true
+        type: string
+
+      run-url:
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  rework:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: rework-${{ inputs.queued }}
+      queue: max
+    permissions:
+      issues: write
+      statuses: read
+    steps:
+      - name: Record the failed unit and run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUED: ${{ inputs.queued }}
+          DESCRIPTION: ${{ inputs.description }}
+          RUN_URL: ${{ inputs.run-url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}
+        run: |
+          [[ "$QUEUED" =~ ^[a-f0-9]{40}$ ]]
+          title="Rework landing of $QUEUED"
+          repo="repos/$GITHUB_REPOSITORY"
+          state=$(gh api "$repo/commits/$QUEUED/status" --jq '.statuses[] | select(.context == "queue") | .state')
+          [[ "$state" != success ]] || exit 0
+          existing=$(gh api --paginate --slurp "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -r --arg title "$title" '[ .[][] | select(.title == $title and .pull_request == null) ] | first | .number // empty')
+          if [[ -n "$existing" ]]; then
+            url=$(gh api --method PATCH "$repo/issues/$existing" -f state=open --jq .html_url)
+          else
+            body=$(printf '## What\n\n%s. [Failed run](%s)\n\n## Acceptance\n\nResolve the failing unit or deployment step and record the successful result. See [the submitted commit](%s/%s/commit/%s) for the latest queue status.\n' \
+              "$DESCRIPTION" "$RUN_URL" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$QUEUED")
+            url=$(gh api --method POST "$repo/issues" -f title="$title" -f body="$body" --jq .html_url)
+          fi
+          echo "## Rework task $url" >>"$GITHUB_STEP_SUMMARY"

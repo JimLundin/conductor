@@ -60,22 +60,36 @@ Home Screen. The design is in
   tail of their logs. The standards come from a WSL clone of the
   standards project, `~/projects/tools/standards`, kept fresh by the
   script; set `STANDARDS` to try unpushed standards from another checkout.
-- **Landing.** Land a branch with
-  `git push origin <branch>:refs/heads/queue/<branch>`, which returns at
-  once. `.github/workflows/queue.yml` takes queued branches one at a time
-  in push order, rebases each onto `main`, runs `step`, and fast-forwards
-  `main` when it passes, then deploys Pages. It refuses a branch that
-  changes `.github/workflows` or `.github/actions`, which its token can't
-  push; such a branch lands by a direct push to `main` with the owner's
-  credentials after `tools/check.sh commit`. Either way it deletes the
-  queue ref and sets the commit status `queue` on the pushed commit; read
-  it with
-  `gh api repos/JimLundin/conductor/commits/<sha>/status --jq '.statuses[] | select(.context == "queue") | [.state, .description, .target_url] | join(" ")'`:
-  nothing while it waits, `pending` while it checks, `success` with
-  `landed at <sha>`, or `failure` naming the failing units, a conflict, a
-  CI change or a moved `main`, linking the run whose summary holds the
-  log tails. It needs no secret; no ruleset may block
-  `github-actions[bot]` from pushing to `main`.
+- **Landing.** Submit a branch with
+  `git push origin <branch>:refs/heads/queue/<branch>`. Record the submitted
+  SHA and ref on the issue so another session can settle the result.
+  `.github/workflows/queue.yml` rebases onto `main`, runs `step`, verifies
+  the rebased commit's passes, and fast-forwards `main`. It dispatches Pages
+  with the validated SHA and releases the queue for the next branch.
+  Read the submitted commit's result with
+  `gh api repos/JimLundin/conductor/commits/<sha>/status --jq '.statuses[] | select(.context == "queue") | [.state, .description, .target_url] | join(" ")'`.
+  A pending status records checking or a landed commit awaiting Pages.
+  A success records the landed SHA and links its successful deployment run.
+  A failure links the run with the failing unit, rebase, push, or deployment
+  step. The workflow opens a Conductor task titled `Rework landing of <sha>`
+  for the submitted SHA. It reuses the task if the same SHA fails again.
+  If the submission belongs to a spec, use that task and the failed run
+  to reconcile the spec's stage. A separate workflow reports cancellations
+  even if the interrupted run had no runner to report its result.
+  When the failure occurred after the push, rework the deployment of the
+  recorded landed commit. If Pages built the recorded SHA and it is still
+  on `main`, rerun the failed jobs. If dispatch failed and `main` still
+  points at the landed SHA, dispatch again with
+  `gh workflow run pages.yml --ref main -f queued=<submitted-sha> -f landed=<landed-sha>`.
+  If `main` advanced, verify or repair the Pages deployment for its current
+  SHA and record which deployment includes the landed commit.
+- **Workflow changes.** The queue refuses branches that touch
+  `.github/workflows` or `.github/actions`. Rebase onto current `main`, run
+  `tools/check.sh step` and `tools/check.sh step --verify` on that commit,
+  then fast-forward `main` using the owner's credentials. The push starts
+  Pages. Record the landed SHA and follow its Pages run for the deployment
+  result. If the push is rejected because `main` advanced, rebase and
+  validate the new commit before pushing again.
 - **Toolchain.** Nightly, pinned in `rust-toolchain.toml`.
 - **One build directory per checkout.** Each worktree builds in its own
   `./target`. Never point worktrees at a shared `CARGO_TARGET_DIR`: cargo

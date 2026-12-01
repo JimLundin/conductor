@@ -3,14 +3,8 @@
 # the order they queued: rebase the queued commit onto main, run the units
 # without a recorded pass, verify that every unit key of the rebased commit
 # has one, fast-forward main to the rebased commit, and
-# start pages.yml on main, which a push by GITHUB_TOKEN doesn't start.
-# GITHUB_TOKEN can't push changes to workflows, so a branch that changes
-# .github/workflows or .github/actions is refused before checking; it lands
-# by a direct push to main. A refusal, a conflict, a failing unit or a main
-# that moved leaves main alone. Either way the run deletes the queue ref,
-# unless it moved since, and sets the commit status `queue` on the queued
-# commit: success "landed at <sha>", or failure naming the cause, linking
-# this run, whose summary holds the failing units' log tails.
+# hand the landed commit to pages.yml on main, which a push by
+# GITHUB_TOKEN doesn't start. Pages reports the deployment outcome.
 #
 # Needs no secret, only the permissions granted below. No ruleset may block
 # github-actions[bot] from pushing to main or refs/notes/checks.
@@ -22,16 +16,16 @@ on:
 
 permissions: {}
 
-# One run at a time for the repository, the rest waiting in order.
-concurrency:
-  group: queue
-  queue: max
-
 jobs:
   land:
+    concurrency:
+      group: queue
+      queue: max
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      rework: ${{ steps.report.outputs.rework }}
     permissions:
       contents: write
       statuses: write
@@ -50,12 +44,20 @@ jobs:
           path: conductor
           fetch-depth: 0
 
-      - name: Mark the queued commit as checking
+      - id: receipt
+        name: Check for a completed deployment
         run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
+            --jq '.statuses[] | select(.context == "queue") | .state')
+          if [[ "$state" == success ]]; then
+            echo "settled=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
             -f state=pending -f description="checking over main" -f target_url="$RUN_URL"
 
       - id: ci
+        if: steps.receipt.outputs.settled != 'true'
         name: Refuse a branch that changes CI
         run: |
           git fetch -q origin main
@@ -73,6 +75,7 @@ jobs:
           exit 1
 
       - id: rebase
+        if: steps.receipt.outputs.settled != 'true'
         name: Rebase the queued commit onto main
         env:
           GIT_COMMITTER_NAME: github-actions[bot]
@@ -94,6 +97,7 @@ jobs:
           echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
       - id: units
+        if: steps.receipt.outputs.settled != 'true'
         uses: ./conductor/.github/actions/units
         with:
           verify-commit: ${{ steps.rebase.outputs.commit }}
@@ -102,7 +106,7 @@ jobs:
       # unit that was skipped, or whose pass wasn't recorded, keeps it off
       # main. Runs no check.
       - id: verify
-        if: steps.units.outputs.verified != 'true'
+        if: steps.receipt.outputs.settled != 'true' && steps.units.outputs.verified != 'true'
         name: Verify every unit of the rebased commit has a recorded pass
         run: |
           tools/check.sh step --verify 2>&1 | tee "$RUNNER_TEMP/verify.txt"
@@ -121,15 +125,24 @@ jobs:
       # A plain push only fast-forwards, so a main that moved since the
       # rebase rejects it.
       - id: land
+        if: steps.receipt.outputs.settled != 'true'
         name: Fast-forward main to the rebased commit
         run: |
           git push -q origin HEAD:refs/heads/main
           echo "landed=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
-      - name: Deploy what landed
-        run: gh workflow run pages.yml --ref main
+      - id: dispatch
+        if: steps.receipt.outputs.settled != 'true'
+        name: Hand the landed commit to Pages
+        env:
+          LANDED: ${{ steps.land.outputs.landed }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
+            -f state=pending -f description="landed at $LANDED, awaiting Pages" -f target_url="$RUN_URL"
+          gh workflow run pages.yml --ref main -f queued="$QUEUED" -f landed="$LANDED"
 
-      - name: Report on the queued commit and leave the queue
+      - id: report
+        name: Report on the queued commit and leave the queue
         if: ${{ !cancelled() }}
         env:
           MAIN: ${{ steps.ci.outputs.main }}
@@ -139,10 +152,15 @@ jobs:
           REBASE: ${{ steps.rebase.outcome }}
           UNITS: ${{ steps.units.outcome }}
           VERIFY: ${{ steps.verify.outcome }}
+          DISPATCH: ${{ steps.dispatch.outcome }}
+          SETTLED: ${{ steps.receipt.outputs.settled }}
         run: |
-          state=failure
-          if [ -n "$LANDED" ]; then
-            state=success description="landed at $LANDED"
+          if [ "$SETTLED" = true ]; then
+            description="the submitted commit already has a successful deployment"
+          elif [ "$DISPATCH" = success ]; then
+            description="landed at $LANDED; handed off to Pages"
+          elif [ -n "$LANDED" ]; then
+            description="landed at $LANDED, Pages dispatch failed"
           elif [ "$CI" = failure ] && [ -n "$MAIN" ]; then
             description="changes CI: land it by pushing to main directly"
           elif [ "$REBASE" = failure ]; then
@@ -158,8 +176,26 @@ jobs:
           else
             description="the queue run failed"
           fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
-            -f state="$state" -f description="${description:0:140}" -f target_url="$RUN_URL"
-          echo "## Queue: $state, $description" >>"$GITHUB_STEP_SUMMARY"
+          if [ "$DISPATCH" != success ] && [ "$SETTLED" != true ]; then
+            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
+              --jq '.statuses[] | select(.context == "queue") | .state')
+            if [[ "$state" != success ]]; then
+              echo "rework=$description" >>"$GITHUB_OUTPUT"
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
+                -f state=failure -f description="${description:0:140}" -f target_url="$RUN_URL"
+            fi
+          fi
+          echo "## Queue: $description" >>"$GITHUB_STEP_SUMMARY"
           git push -q --force-with-lease="refs/heads/$GITHUB_REF_NAME:$QUEUED" origin \
             ":refs/heads/$GITHUB_REF_NAME" || echo "$GITHUB_REF_NAME moved; left in the queue"
+
+  rework:
+    needs: land
+    if: ${{ !cancelled() && needs.land.outputs.rework != '' }}
+    uses: ./.github/workflows/rework.yml
+    permissions:
+      issues: write
+      statuses: read
+    with:
+      queued: ${{ github.sha }}
+      description: ${{ needs.land.outputs.rework }}
