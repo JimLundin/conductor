@@ -1,15 +1,23 @@
 name: Deploy the web app to GitHub Pages
+run-name: ${{ inputs.queued && format('Deploy queued {0} at {1}', inputs.queued, inputs.landed) || 'Deploy the web app to GitHub Pages' }}
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      queued:
+        description: Commit submitted to the landing queue
+        type: string
+      landed:
+        description: Validated commit pushed to main by the queue
+        type: string
 
 permissions: {}
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   build:
@@ -17,6 +25,18 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Require the exact landed commit for a queued deployment
+        env:
+          QUEUED: ${{ inputs.queued }}
+          LANDED: ${{ inputs.landed }}
+        run: |
+          if [[ -n "$QUEUED$LANDED" ]]; then
+            if [[ ! "$QUEUED" =~ ^[a-f0-9]{40}$ || "$LANDED" != "$GITHUB_SHA" || "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "Expected queue commit $QUEUED to deploy $LANDED on main, got $GITHUB_SHA on $GITHUB_REF" >&2
+              exit 1
+            fi
+          fi
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -55,11 +75,76 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Require current main for a deployment retry
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$main" != "$GITHUB_SHA" ]]; then
+            echo "Retry would replace current main $main with $GITHUB_SHA" >&2
+            exit 1
+          fi
+
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  report:
+    name: Report deployment to the landing queue
+    outputs:
+      rework: ${{ steps.report.outputs.rework }}
+    needs: [build, deploy]
+    if: ${{ always() && inputs.queued != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUED: ${{ inputs.queued }}
+          LANDED: ${{ inputs.landed }}
+          BUILD: ${{ needs.build.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [[ "$QUEUED" =~ ^[a-f0-9]{40}$ && "$LANDED" =~ ^[a-f0-9]{40}$ ]]
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
+            --jq '.statuses[] | select(.context == "queue") | .state')
+          [[ "$previous" != success ]] || exit 0
+          state=failure
+          if [[ "$DEPLOY" == success ]]; then
+            state=success
+            result="Pages deployed"
+          elif [[ "$LANDED" != "$GITHUB_SHA" || "$GITHUB_REF" != refs/heads/main ]]; then
+            result="Pages dispatch resolved to a different commit or ref"
+          elif [[ "$BUILD" != success ]]; then
+            result="Pages build $BUILD"
+          else
+            result="Pages deploy $DEPLOY"
+          fi
+          description="landed at $LANDED, $result"
+          if [[ "$state" == failure ]]; then
+            echo "rework=$description" >>"$GITHUB_OUTPUT"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
+            -f state="$state" -f description="$description" -f target_url="$RUN_URL"
+          echo "## Queue: $description" >>"$GITHUB_STEP_SUMMARY"
+
+  rework:
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.rework != '' }}
+    uses: ./.github/workflows/rework.yml
+    permissions:
+      issues: write
+      statuses: read
+    with:
+      queued: ${{ inputs.queued }}
+      description: ${{ needs.report.outputs.rework }}

@@ -91,3 +91,13 @@ reason = "the observation holds either one complete Issue or an invalid, unavail
 path = ".github/workflows/queue.yml"
 rule = "workflows/syntax-check"
 reason = "GitHub's workflow syntax takes concurrency.queue (max keeps up to 100 runs pending in order), which the pinned actionlint predates"
+
+[[exception]]
+path = ".github/workflows/pages.yml"
+rule = "workflows/syntax-check"
+reason = "GitHub's concurrency.queue keeps pending Pages runs so each queued landing reports its deployment, and the pinned actionlint predates this key"
+
+[[exception]]
+path = ".github/workflows/rework.yml"
+rule = "workflows/syntax-check"
+reason = "GitHub's concurrency.queue serializes rework writes for the submitted commit and keeps pending reports, and the pinned actionlint predates this key"

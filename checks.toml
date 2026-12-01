@@ -15,11 +15,11 @@ paths = ["docs/**/*.txt", "docs/**/*.log", "docs/**/NOTES.md", "tools/scrub-ips.
 
 [[suite]]
 name = "tooling"
-command = "python3 -B tools/test-tooling.py && python3 -B tools/test-pin.py"
+command = "python3 -B tools/test-tooling.py && python3 -B tools/test-pin.py && python3 -B tools/test-landing.py"
 tools = ["PYTHON"]
 [[suite.when]]
 tier = "commit"
-paths = ["tools/test-tooling.py", "tools/test-pin.py", "tools/scrub-ips.py", "tools/pin"]
+paths = ["tools/test-tooling.py", "tools/test-pin.py", "tools/test-landing.py", "tools/scrub-ips.py", "tools/pin", ".github/workflows/queue.yml", ".github/workflows/rework.yml"]
 
 [[suite]]
 name = "e2e-fixtures"
