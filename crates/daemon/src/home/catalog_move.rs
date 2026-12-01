@@ -7,7 +7,7 @@ use super::{
 
 const BACKUPS: &str = "refs/conductor/catalog-move-backup";
 
-fn github_path(remote: &str) -> Option<(&str, &str)> {
+fn github_path(remote: &str) -> Option<(&str, &str, &str)> {
     let (scheme, authority, path) =
         if let Some((scheme, address)) = remote.split_once("://") {
             let (authority, path) = address.split_once('/')?;
@@ -24,23 +24,28 @@ fn github_path(remote: &str) -> Option<(&str, &str)> {
     let host = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
-    let host = host.to_ascii_lowercase();
+    let lower_host = host.to_ascii_lowercase();
     let github = match scheme {
-        "https" => matches!(host.as_str(), "github.com" | "github.com:443"),
+        "https" => {
+            matches!(lower_host.as_str(), "github.com" | "github.com:443")
+        }
         "ssh" => matches!(
-            host.as_str(),
+            lower_host.as_str(),
             "github.com" | "github.com:22" | "ssh.github.com:443"
         ),
         _ => false,
     };
     let original = path.trim_end_matches('/');
-    let repository = original.strip_suffix(".git").unwrap_or(original);
-    github.then_some((&remote[..remote.len() - path.len()], repository))
+    let (repository, suffix) = original
+        .rsplit_once('.')
+        .filter(|(_, suffix)| suffix.eq_ignore_ascii_case("git"))
+        .map_or((original, ""), |(repository, _)| (repository, ".git"));
+    github.then_some((&remote[..remote.len() - path.len()], repository, suffix))
 }
 
 fn matches_repository(remote: &str, repository: &str) -> bool {
     github_path(remote)
-        .is_some_and(|(_, path)| path.eq_ignore_ascii_case(repository))
+        .is_some_and(|(_, path, _)| path.eq_ignore_ascii_case(repository))
 }
 
 fn legacy(remote: &str) -> bool {
@@ -52,14 +57,9 @@ fn catalog(remote: &str) -> bool {
 }
 
 pub(super) fn retarget(remote: String) -> String {
-    if let Some((prefix, project)) = github_path(&remote)
+    if let Some((prefix, project, suffix)) = github_path(&remote)
         && project.eq_ignore_ascii_case("JimLundin/home")
     {
-        let suffix = if remote.trim_end_matches('/').ends_with(".git") {
-            ".git"
-        } else {
-            ""
-        };
         return format!("{prefix}JimLundin/catalog{suffix}");
     }
     remote
