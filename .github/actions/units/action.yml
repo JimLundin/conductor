@@ -7,11 +7,14 @@
 # On a failure the job summary names the failing units with the tail of
 # their logs.
 name: Run the units without a recorded pass
-description: Set up the toolchain and tools, then run tools/check.sh step
+description: Verify recorded passes before setting up the build and running missing units
 
 inputs:
   check-args:
     description: Extra arguments for tools/check.sh step.
+    default: ""
+  verify-commit:
+    description: Exact commit to verify before build setup. Empty runs the gate as supplied.
     default: ""
   standards-ref:
     description: The ref of the standards to check with.
@@ -21,29 +24,13 @@ outputs:
   failing:
     description: The failing units, space-separated
     value: ${{ steps.summary.outputs.failing }}
+  verified:
+    description: Whether the exact commit has a recorded pass for every unit
+    value: ${{ steps.verify.outputs.missing == 'false' || steps.verify-after.outcome == 'success' }}
 
 runs:
   using: composite
   steps:
-    - name: Set the build environment
-      shell: bash
-      run: |
-        {
-          echo CARGO_INCREMENTAL=0
-          echo CARGO_TERM_COLOR=never
-          echo RUSTC_WRAPPER=sccache
-          echo SCCACHE_GHA_ENABLED=true
-          # A cache outage or quota (HTTP 503) falls back to compiling, never fails the run.
-          echo SCCACHE_IGNORE_SERVER_IO_ERROR=1
-          echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/sccache.log"
-          echo SCCACHE_LOG=warn
-          echo "STANDARDS=$GITHUB_WORKSPACE/standards"
-        } >>"$GITHUB_ENV"
-
-    - name: Free disk space for the debug and release builds
-      shell: bash
-      run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
     # Beside the checkout, so the standards' files are not untracked files
     # of Conductor's checkout, which every unit's key reads.
     - uses: actions/checkout@v7
@@ -52,6 +39,9 @@ runs:
         ref: ${{ inputs.standards-ref }}
         path: standards
         persist-credentials: false
+
+    - shell: bash
+      run: echo "STANDARDS=$GITHUB_WORKSPACE/standards" >>"$GITHUB_ENV"
 
     # Units' keys hold the versions of the tools they run, so every tool
     # below installs the standards' pin, and a pass recorded elsewhere holds.
@@ -66,50 +56,14 @@ runs:
         rustup toolchain install
         rustc -Vv
 
-    - name: Size the build to the runner, about 3 GiB of memory a job
-      shell: bash
-      run: |
-        cpus=$(nproc)
-        gib=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
-        jobs=$((gib / 3 < cpus ? gib / 3 : cpus))
-        echo "CARGO_BUILD_JOBS=$((jobs > 0 ? jobs : 1))" | tee -a "$GITHUB_ENV"
-
-    - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
-      with:
-        workspaces: conductor
-        cache-targets: false
-        cache-bin: false
-
-    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      with:
-        version: v${{ env.SCCACHE }}
-
-    # wasm-pack builds web-iroh for the web suites; ring compiles its C for
-    # wasm32 with the clang the runner image ships.
     - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
       with:
-        tool: nextest@${{ env.NEXTEST }},wasm-pack@0.15.1
-
-    - id: decisions
-      uses: actions/cache@v6
-      with:
-        path: ~/.ci-tools
-        key: rust-decisions-${{ hashFiles('standards/rust/measure/**', 'conductor/rust-toolchain.toml') }}
-
-    - name: Install rust-decisions from the standards
-      if: steps.decisions.outputs.cache-hit != 'true'
-      shell: bash
-      working-directory: conductor
-      run: cargo install --locked --path "$STANDARDS/rust/measure" --root ~/.ci-tools
-
-    - shell: bash
-      run: echo ~/.ci-tools/bin >>"$GITHUB_PATH"
+        tool: nextest@${{ env.NEXTEST }}
 
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       with:
         version: ${{ env.UV }}
-        enable-cache: true
-        cache-dependency-glob: standards/checks/uv.lock
+        enable-cache: false
 
     # uv fetches the pinned Python as a standalone build; setup-python has no
     # build of every patch release for every runner image. UV_PYTHON tells
@@ -120,31 +74,138 @@ runs:
         dirname "$(uv python find "$PYTHON")" >>"$GITHUB_PATH"
         echo "UV_PYTHON=$PYTHON" >>"$GITHUB_ENV"
 
+    - id: verify
+      if: inputs.verify-commit != '' && hashFiles('standards/.github/actions/verify-tier/action.yml') != ''
+      uses: ./standards/.github/actions/verify-tier
+      with:
+        directory: conductor
+        commit: ${{ inputs.verify-commit }}
+        tier: step
+        script: tools/check.sh
+
+    - name: Set the build environment
+      if: steps.verify.outputs.missing != 'false'
+      shell: bash
+      run: |
+        {
+          echo CARGO_INCREMENTAL=0
+          echo CARGO_TERM_COLOR=never
+          echo RUSTC_WRAPPER=sccache
+          echo SCCACHE_GHA_ENABLED=true
+          # A cache outage or quota (HTTP 503) falls back to compiling, never fails the run.
+          echo SCCACHE_IGNORE_SERVER_IO_ERROR=1
+          echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/sccache.log"
+          echo SCCACHE_LOG=warn
+        } >>"$GITHUB_ENV"
+
+    - name: Free disk space for the debug and release builds
+      if: steps.verify.outputs.missing != 'false'
+      shell: bash
+      run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+    - name: Size the build to the runner, about 3 GiB of memory a job
+      if: steps.verify.outputs.missing != 'false'
+      shell: bash
+      run: |
+        cpus=$(nproc)
+        gib=$(awk '/^MemTotal/ { print int($2 / 1048576) }' /proc/meminfo)
+        jobs=$((gib / 3 < cpus ? gib / 3 : cpus))
+        echo "CARGO_BUILD_JOBS=$((jobs > 0 ? jobs : 1))" | tee -a "$GITHUB_ENV"
+
+    - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      if: steps.verify.outputs.missing != 'false'
+      with:
+        workspaces: conductor
+        cache-targets: false
+        cache-bin: false
+
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      if: steps.verify.outputs.missing != 'false'
+      with:
+        version: v${{ env.SCCACHE }}
+
+    # wasm-pack builds web-iroh for the web suites; ring compiles its C for
+    # wasm32 with the clang the runner image ships.
+    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      if: steps.verify.outputs.missing != 'false'
+      with:
+        tool: wasm-pack@0.15.1
+
+    - id: decisions
+      if: steps.verify.outputs.missing != 'false'
+      uses: actions/cache@v6
+      with:
+        path: ~/.ci-tools
+        key: rust-decisions-${{ hashFiles('standards/rust/measure/**', 'conductor/rust-toolchain.toml') }}
+
+    - name: Install rust-decisions from the standards
+      if: steps.verify.outputs.missing != 'false' && steps.decisions.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: conductor
+      run: cargo install --locked --path "$STANDARDS/rust/measure" --root ~/.ci-tools
+
+    - shell: bash
+      if: steps.verify.outputs.missing != 'false'
+      run: echo ~/.ci-tools/bin >>"$GITHUB_PATH"
+
+    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      if: steps.verify.outputs.missing != 'false'
+      with:
+        version: ${{ env.UV }}
+        enable-cache: true
+        cache-dependency-glob: standards/checks/uv.lock
+
     - uses: actions/setup-node@v7
+      if: steps.verify.outputs.missing != 'false'
       with:
         node-version: ${{ env.NODE }}
 
     - name: Install the TypeScript analysis tool from the standards
-      if: ${{ env.TS_MEASURE != '' }}
+      if: steps.verify.outputs.missing != 'false' && env.TS_MEASURE != ''
       shell: bash
       run: |
         npm ci --prefix "$STANDARDS/typescript/measure" --no-audit --no-fund
         npm install --global "$STANDARDS/typescript/measure" --no-audit --no-fund
 
     - id: check
+      if: steps.verify.outputs.missing != 'false'
       name: Run tools/check.sh step
       shell: bash
       working-directory: conductor
       env:
         CHECK_ARGS: ${{ inputs.check-args }}
-      # CHECK_ARGS is word-split on purpose: it holds flags.
-      run: tools/check.sh step $CHECK_ARGS 2>&1 | tee "$RUNNER_TEMP/check.txt"
+        INCREMENTAL: ${{ steps.verify.outputs.missing }}
+        MISSING_CHECKS: ${{ steps.verify.outputs.checks }}
+        MISSING_SUITES: ${{ steps.verify.outputs.suites }}
+      run: |
+        if [[ $INCREMENTAL == true ]]; then
+          args=("--checks=$MISSING_CHECKS" "--suites=$MISSING_SUITES")
+        else
+          read -r -a args <<<"$CHECK_ARGS"
+        fi
+        tools/check.sh step "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/check.txt"
+
+    - name: Read the recorded passes from origin
+      if: steps.verify.outputs.missing == 'true'
+      shell: bash
+      working-directory: conductor
+      run: git update-ref -d refs/notes/checks
+
+    - id: verify-after
+      if: steps.verify.outputs.missing == 'true'
+      uses: ./standards/.github/actions/verify-tier
+      with:
+        directory: conductor
+        commit: ${{ inputs.verify-commit }}
+        tier: step
+        script: tools/check.sh
+        require-passes: "true"
 
     # Each standard's run ends with `tier: <tier>, logs: <dir>`, after the
     # unit lines of that run; a failing unit's log is <dir>/<unit>.log.
     - id: summary
       name: Summarize the units, with the tail of each failing unit's log
-      if: always() && steps.check.outcome != 'skipped'
+      if: always() && (steps.check.outcome == 'success' || steps.check.outcome == 'failure')
       shell: bash
       run: |
         kept=$RUNNER_TEMP/check-logs
@@ -205,7 +266,7 @@ runs:
     # cache uploads a minute a repository, which sccache doesn't retry; the
     # next run that compiles those objects writes them.
     - name: Show sccache's hits
-      if: always() && steps.check.outcome != 'skipped'
+      if: always() && (steps.check.outcome == 'success' || steps.check.outcome == 'failure')
       shell: bash
       run: |
         sccache --show-stats
