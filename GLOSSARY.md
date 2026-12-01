@@ -20,7 +20,6 @@ interrupted.
 **Snapshot**:
 A recorded state of a session's workspace before its agent starts or
 after a turn ends. Separate turns can have the same workspace state.
-_Avoid_: Checkpoint
 
 **Initial snapshot**:
 The recorded state of a new workspace before its agent starts. It is the
@@ -50,11 +49,10 @@ writes and recovery records for attempted operations.
 
 **Issue ID**:
 A value unique among the issues of a project's issue tracker, given by that tracker. Each tracker has its own type for it: a Markdown issue's slug, or a GitHub issue's number. Only that tracker turns its text form into an ID, and nothing else reads structure out of one. A user names an issue by its project and its ID, whichever tracker the project uses, and a relation keeps the two as separate fields.
-_Avoid_: issue reference, issue number, slug
+_Avoid_: issue reference
 
 **Canvas**:
 A structured explanation of an issue's work, written by an agent as typed blocks and kept by the project's issue tracker with the issue.
-_Avoid_: report, visual, diagram
 
 **Stray**:
 Something a canvas store holds where a canvas belongs that isn't a canvas: a misnamed file, a folder that isn't an issue, or a file that doesn't parse. The store reports each by an opaque place and the reason, and `home check` reports it as an error.
@@ -63,11 +61,9 @@ Something a canvas store holds where a canvas belongs that isn't a canvas: a mis
 The contract between a host and the app: the frames each side sends on a
 connection, built from the commands, results, refusals and feeds of the
 domains it carries.
-_Avoid_: protocol, proto, wire
 
 **Fleet protocol**:
 The contract between hosts in one fleet, and the signed data they exchange.
-_Avoid_: protocol, proto
 
 ## Paired hosts in the app
 
@@ -116,7 +112,7 @@ backends are not implemented yet.
 A request to act on a project's work, such as publishing a revision or
 landing reviewed changes. Its rules belong to Conductor; its Git and
 repository hosting actions belong to the backends it uses.
-_Avoid_: raw command, stage
+_Avoid_: raw command
 
 **Issue backend**:
 The interface between the issue model and the store that holds its records.
@@ -151,4 +147,3 @@ can have separate outcomes after the code has landed.
 **Uncertain issue write**:
 An attempted remote issue change whose result has not been established.
 Its operation record permits reconciliation, not blind resubmission.
-_Avoid_: offline edit
