@@ -164,7 +164,7 @@ struct HostArgs {
     #[arg(long = "model", value_name = "PROVIDER=MODEL", value_parser = setting)]
     models: Vec<(Provider, String)>,
     #[arg(
-        help = "The home's git remote (docs/home.md), such as `https://github.com/JimLundin/home.git`. The host clones it into its data dir and keeps it there; the host remembers it, so give it once"
+        help = "Git remote for the home data repository, such as `https://github.com/JimLundin/catalog.git`. The host clones it into its data directory and remembers the remote"
     )]
     #[arg(long, value_name = "REMOTE")]
     home: Option<String>,
