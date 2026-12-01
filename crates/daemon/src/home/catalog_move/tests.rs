@@ -1,8 +1,8 @@
-use super::{
-    BACKUPS, check_history, fetch_url, push_url, retarget, same_catalog,
-};
+use super::{BACKUPS, check_history, fetch_url, push_url};
 use crate::home::{Destination, clone, commit_of, run};
 use std::path::{Path, PathBuf};
+
+use host::catalog::{retarget, same_catalog};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
