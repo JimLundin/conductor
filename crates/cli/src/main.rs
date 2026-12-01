@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use agents::Provider;
 use clap::{Parser, Subcommand};
@@ -25,6 +26,17 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Cmd {
+    #[command(about = "Run a Home command with this host's fleet credentials")]
+    Home {
+        #[arg(last = true, value_name = "ARGS")]
+        args: Vec<String>,
+    },
+    #[command(flatten)]
+    Conductor(ConductorCommand),
+}
+
+#[derive(Subcommand)]
+enum ConductorCommand {
     #[command(
         about = "Serve this host's sessions over iroh and print a join ticket"
     )]
@@ -183,8 +195,19 @@ fn connect(
     adapters::connect(data, home, project, fleet_store::project_credential)
 }
 
+fn main() -> anyhow::Result<ExitCode> {
+    match Args::parse().command {
+        Cmd::Home { args } => {
+            Ok(home_cli::run_args(&args, fleet_store::project_credential))
+        }
+        Cmd::Conductor(command) => {
+            run_conductor(command).map(|()| ExitCode::SUCCESS)
+        }
+    }
+}
+
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn run_conductor(command: ConductorCommand) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -194,8 +217,8 @@ async fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    match Args::parse().command {
-        Cmd::Host(args) => {
+    match command {
+        ConductorCommand::Host(args) => {
             let data = project_runtime::data_dir_or_default(args.data_dir)?;
             let root = std::path::absolute(&data)?;
             let workspaces = daemon::Workspaces::new(
@@ -214,7 +237,7 @@ async fn main() -> anyhow::Result<()> {
             daemon::serve(hosting, plugins(args.clis, args.models), workspaces)
                 .await
         }
-        Cmd::Project {
+        ConductorCommand::Project {
             command: ProjectCommand::Access { project, data_dir },
         } => {
             let data = project_runtime::data_dir_or_default(data_dir)?;
@@ -233,16 +256,16 @@ async fn main() -> anyhow::Result<()> {
             anyhow::ensure!(code == 0, "some repository reads are unavailable");
             Ok(())
         }
-        Cmd::Fleet(args) => fleet(args).await,
-        Cmd::Pair { request, data_dir } => {
+        ConductorCommand::Fleet(args) => fleet(args).await,
+        ConductorCommand::Pair { request, data_dir } => {
             daemon::fleet::pair(data_dir, &request).await
         }
-        Cmd::Join {
+        ConductorCommand::Join {
             ticket,
             name,
             data_dir,
         } => daemon::fleet::join(data_dir, &ticket, name).await,
-        Cmd::Login(args) => {
+        ConductorCommand::Login(args) => {
             let plugins = plugins(Vec::new(), Vec::new());
             daemon::login(args.data_dir, plugins, args.provider, args.account)
                 .await
