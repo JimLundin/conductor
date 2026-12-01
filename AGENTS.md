@@ -74,8 +74,8 @@ Home Screen. The design is in
   step. The workflow opens a Conductor task titled `Rework landing of <sha>`
   for the submitted SHA. It reuses the task if the same SHA fails again.
   If the submission belongs to a spec, use that task and the failed run
-  to reconcile the spec's stage. A separate workflow reports cancellations
-  even if the interrupted run had no runner to report its result.
+  to return the spec to build. A separate workflow records cancellations
+  even when the interrupted run never started.
   When the failure occurred after the push, rework the deployment of the
   recorded landed commit. If Pages built the recorded SHA and it is still
   on `main`, rerun the failed jobs. If dispatch failed and `main` still
@@ -84,9 +84,9 @@ Home Screen. The design is in
   If `main` advanced, verify or repair the Pages deployment for its current
   SHA and record which deployment includes the landed commit.
 - **Workflow changes.** The queue refuses branches that touch
-  `.github/workflows` or `.github/actions`. Rebase onto current `main`, run
-  `tools/check.sh step` and `tools/check.sh step --verify` on that commit,
-  then fast-forward `main` using the owner's credentials. The push starts
+  `.github/workflows` or `.github/actions`. Rebase onto current `main` and let branch CI run
+  `tools/check.sh step`. Verify the recorded passes for that commit with
+  `tools/check.sh step --verify`, then fast-forward `main` using the owner's credentials. The push starts
   Pages. Record the landed SHA and follow its Pages run for the deployment
   result. If the push is rejected because `main` advanced, rebase and
   validate the new commit before pushing again.
