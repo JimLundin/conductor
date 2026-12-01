@@ -52,10 +52,10 @@ packages = ["link"]
 
 # The web suites key their passes on the web files and the web-iroh crate.
 # When either suite runs, it builds the ignored web/web-iroh declarations.
-# The inner TypeScript checks run afresh because their keys omit those files.
+# The inner TypeScript keys include the generated package.
 [[suite]]
 name = "web"
-command = "cd web && npm ci --no-fund --no-audit --silent && npm run build --silent && \"$STANDARDS/typescript/check.sh\" commit --no-cache"
+command = "cd web && npm ci --no-fund --no-audit --silent && npm run build --silent && STANDARDS_TYPESCRIPT_GENERATED=web-iroh \"$STANDARDS/typescript/check.sh\" commit"
 tools = ["NODE"]
 owns = ["web/**"]
 [[suite.when]]
@@ -64,7 +64,7 @@ packages = ["web-iroh"]
 
 [[suite]]
 name = "web-step"
-command = "cd web && npm ci --no-fund --no-audit --silent && npm run pipe --silent && \"$STANDARDS/typescript/check.sh\" step --no-cache"
+command = "cd web && npm ci --no-fund --no-audit --silent && npm run pipe --silent && STANDARDS_TYPESCRIPT_GENERATED=web-iroh \"$STANDARDS/typescript/check.sh\" step"
 tools = ["NODE"]
 [[suite.when]]
 tier = "step"
