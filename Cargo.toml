@@ -7,19 +7,19 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-adapters = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
+adapters = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
 anyhow = "1.0.104"
 data-encoding = { version = "2.11", default-features = false, features = ["alloc"] }
 getrandom = "0.4"
-github = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-github-api = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-home = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-home-cli = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-home-files = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-home-store = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
+github = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+github-api = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+home = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+home-cli = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+home-files = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+home-store = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
 iroh = { version = "1.4.1", default-features = false }
 n0-future = "0.3.2"
-project-runtime = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
+project-runtime = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
 serde = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["alloc"] }
 thiserror = { version = "2.0.21", default-features = false }
@@ -28,8 +28,8 @@ tokio = { version = "1.54.1", features = ["process", "io-util", "sync", "macros"
 tracing = { version = "0.1.44", default-features = false }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.2", default-features = false }
-vcs = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
-vcs-git2 = { git = "https://github.com/JimLundin/home", rev = "d25b5f7c9b6b686ec53c54a623711a6ed02ca047" }
+vcs = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
+vcs-git2 = { git = "https://github.com/JimLundin/home", rev = "29f3e2700585cbb687b6b74293981f311a62d881" }
 
 [workspace.lints.rust]
 warnings = "deny"
