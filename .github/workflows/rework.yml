@@ -37,15 +37,33 @@ jobs:
           [[ "$QUEUED" =~ ^[a-f0-9]{40}$ ]]
           title="Rework landing of $QUEUED"
           repo="repos/$GITHUB_REPOSITORY"
-          state=$(gh api "$repo/commits/$QUEUED/status" --jq '.statuses[] | select(.context == "queue") | .state')
+          receipt=$(gh api "$repo/commits/$QUEUED/status" \
+            --jq '.statuses[] | select(.context == "queue") | [.state, .target_url, .description] | @tsv')
+          IFS=$'\t' read -r state target description <<<"$receipt"
           [[ "$state" != success ]] || exit 0
+          if [[ "$state" == failure && ( "$target" != "$RUN_URL" || "$description" != "${DESCRIPTION:0:140}" ) ]]; then
+            exit 0
+          fi
+          failure=$(printf '%s. [Failed run](%s)' "$DESCRIPTION" "$RUN_URL")
           existing=$(gh api --paginate --slurp "$repo/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" |
-            jq -r --arg title "$title" '[ .[][] | select(.title == $title and .pull_request == null) ] | first | .number // empty')
+            jq -r --arg title "$title" --arg failure "$failure" '
+              [.[][] | select(.title == $title and .pull_request == null)] | first |
+              select(. != null) | [.number, .state, .html_url, ((.body // "") | contains($failure))] | @tsv')
           if [[ -n "$existing" ]]; then
-            url=$(gh api --method PATCH "$repo/issues/$existing" -f state=open --jq .html_url)
+            IFS=$'\t' read -r number issue_state url original <<<"$existing"
+            if [[ "$original" != true ]]; then
+              comments=$(gh api --paginate --slurp "$repo/issues/$number/comments?per_page=100")
+              recorded=$(jq -r --arg failure "$failure" 'any(.[][]; .body == $failure)' <<<"$comments")
+              if [[ "$recorded" == false ]]; then
+                gh api --method POST "$repo/issues/$number/comments" -f body="$failure" >/dev/null
+              fi
+            fi
+            if [[ "$issue_state" == closed ]]; then
+              gh api --method PATCH "$repo/issues/$number" -f state=open >/dev/null
+            fi
           else
-            body=$(printf '## What\n\n%s. [Failed run](%s)\n\n## Acceptance\n\nResolve the failing unit or deployment step and record the successful result. See [the submitted commit](%s/%s/commit/%s) for the latest queue status.\n' \
-              "$DESCRIPTION" "$RUN_URL" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$QUEUED")
+            body=$(printf '## What\n\n%s\n\n## Acceptance\n\nResolve the failing unit or deployment step and record the successful result. See [the submitted commit](%s/%s/commit/%s) for the latest queue status.\n' \
+              "$failure" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$QUEUED")
             url=$(gh api --method POST "$repo/issues" -f title="$title" -f body="$body" --jq .html_url)
           fi
           echo "## Rework task $url" >>"$GITHUB_STEP_SUMMARY"
