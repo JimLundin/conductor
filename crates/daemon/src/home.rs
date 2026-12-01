@@ -1,3 +1,4 @@
+mod catalog_move;
 mod issue_file;
 mod ownership;
 
@@ -345,10 +346,10 @@ impl Actor {
                 .unwrap_or(clones)
                 .to_string_lossy()
                 .into_owned(),
-            remote: stored.remote(remote),
-            previous_remote: stored.remote.clone(),
-            destination: None,
+            remote: stored.remote(remote).map(catalog_move::retarget),
             known: stored.known(),
+            previous_remote: stored.remote.map(catalog_move::retarget),
+            destination: None,
             host,
             data_dir,
             stored: stored_at,
@@ -628,6 +629,8 @@ impl Actor {
         let existing = cloned(&self.clone);
         if !existing {
             clone(&self.data_dir, &address, &self.clone).await?;
+        } else {
+            catalog_move::move_origin(&self.clone, &address).await?;
         }
         Destination::verified(&self.clone, address)
             .await
@@ -642,6 +645,9 @@ impl Actor {
             .map(|remote| remote_address(&self.data_dir, remote))
             .transpose()?;
         if sync::queue_needs_check(previous.as_deref(), address)
+            && !previous
+                .as_deref()
+                .is_some_and(|old| catalog_move::same_catalog(old, address))
             && !load_edits(&self.edits_at)?.is_empty()
         {
             return Err(String::from(
@@ -1130,15 +1136,15 @@ async fn clone(
 ) -> Result<(), String> {
     let address = remote_address(data_dir, remote)?;
     let target = into.to_string_lossy();
-    text(
+    catalog_move::git(
         data_dir,
+        &address,
         &[
             "clone", "--quiet", "--origin", "origin", "--", &address, &target,
         ],
     )
     .await
-    .map(drop)
-    .map_err(|err| remote_failure(remote, &err.to_string()))
+    .map_err(|err| remote_failure(remote, &err))
 }
 
 fn remote_address(data_dir: &Path, remote: &str) -> Result<String, String> {
@@ -1179,11 +1185,20 @@ impl Destination {
                 String::from("the existing home checkout has no origin")
             })?;
         let origin_address = remote_address(clone, &origin)?;
-        if !sync::same_remote(&origin_address, &remote) {
+        if !sync::same_remote(&origin_address, &remote)
+            && !catalog_move::same_catalog(&origin_address, &remote)
+        {
             return Err(String::from(
                 "the existing home checkout belongs to a different remote",
             ));
         }
+        Self::for_checkout(clone, remote).await
+    }
+
+    async fn for_checkout(
+        clone: &Path,
+        remote: String,
+    ) -> Result<Self, String> {
         let tracking = text(
             clone,
             &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
@@ -1208,8 +1223,9 @@ impl Destination {
 
     async fn fetch(&self, clone: &Path) -> Result<(), String> {
         let refspec = format!("+{}:{}", self.branch, self.tracking);
-        run(
+        catalog_move::git(
             clone,
+            &self.remote,
             &[
                 "fetch",
                 "--quiet",
@@ -1226,8 +1242,9 @@ impl Destination {
 
     async fn push(&self, clone: &Path) -> Result<(), String> {
         let refspec = format!("{}:{}", self.branch, self.branch);
-        run(
+        catalog_move::git(
             clone,
+            &self.remote,
             &[
                 "push",
                 "--quiet",
