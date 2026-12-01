@@ -79,8 +79,7 @@ jobs:
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           MAIN: ${{ steps.ci.outputs.main }}
         run: |
-          git merge-base --is-ancestor "$MAIN" HEAD && exit 0
-          if ! git rebase -q "$MAIN"; then
+          if ! git merge-base --is-ancestor "$MAIN" HEAD && ! git rebase -q "$MAIN"; then
             conflicts=$(git diff --name-only --diff-filter=U)
             git rebase --abort
             {
@@ -92,14 +91,18 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
       - id: units
         uses: ./conductor/.github/actions/units
+        with:
+          verify-commit: ${{ steps.rebase.outputs.commit }}
 
       # Lands only a commit whose every unit key has a recorded pass, so a
       # unit that was skipped, or whose pass wasn't recorded, keeps it off
       # main. Runs no check.
       - id: verify
+        if: steps.units.outputs.verified != 'true'
         name: Verify every unit of the rebased commit has a recorded pass
         run: |
           tools/check.sh step --verify 2>&1 | tee "$RUNNER_TEMP/verify.txt"

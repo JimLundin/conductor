@@ -44,4 +44,5 @@ jobs:
       - uses: ./conductor/.github/actions/units
         with:
           check-args: ${{ inputs.check-args }}
+          verify-commit: ${{ inputs.check-args == '' && github.sha || '' }}
           standards-ref: ${{ inputs.standards-ref || 'main' }}
