@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "adapters"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "github",
  "github-api",
@@ -1707,7 +1707,7 @@ dependencies = [
 [[package]]
 name = "git-workspace"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 
 [[package]]
 name = "git2"
@@ -1727,7 +1727,7 @@ dependencies = [
 [[package]]
 name = "github"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "data-encoding",
  "home",
@@ -1741,7 +1741,7 @@ dependencies = [
 [[package]]
 name = "github-api"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "data-encoding",
  "futures-util",
@@ -1878,7 +1878,7 @@ dependencies = [
 [[package]]
 name = "home"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "data-encoding",
  "schemars",
@@ -1896,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "home-cli"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "adapters",
  "getrandom 0.4.3",
@@ -1915,7 +1915,7 @@ dependencies = [
 [[package]]
 name = "home-files"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "getrandom 0.4.3",
  "home",
@@ -1927,7 +1927,7 @@ dependencies = [
 [[package]]
 name = "home-store"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "home",
 ]
@@ -3842,7 +3842,7 @@ dependencies = [
 [[package]]
 name = "project-runtime"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "directories",
  "getrandom 0.4.3",
@@ -5433,7 +5433,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "vcs"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "schemars",
  "serde",
@@ -5443,7 +5443,7 @@ dependencies = [
 [[package]]
 name = "vcs-git2"
 version = "0.1.0"
-source = "git+https://github.com/JimLundin/home?rev=d25b5f7c9b6b686ec53c54a623711a6ed02ca047#d25b5f7c9b6b686ec53c54a623711a6ed02ca047"
+source = "git+https://github.com/JimLundin/home?rev=29f3e2700585cbb687b6b74293981f311a62d881#29f3e2700585cbb687b6b74293981f311a62d881"
 dependencies = [
  "anyhow",
  "blake3",
