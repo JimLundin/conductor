@@ -47,9 +47,9 @@ jobs:
       - id: receipt
         name: Check for a completed deployment
         run: |
-          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
-            --jq '.statuses[] | select(.context == "queue") | .state')
-          if [[ "$state" == success ]]; then
+          receipt=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
+            --jq '.statuses[] | select(.context == "queue") | "\(.state) \(.description)"')
+          if [[ "$receipt" =~ ^success\ landed\ at\ [a-f0-9]{40},\ Pages\ deployed$ ]]; then
             echo "settled=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -177,9 +177,9 @@ jobs:
             description="the queue run failed"
           fi
           if [ "$DISPATCH" != success ] && [ "$SETTLED" != true ]; then
-            state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
-              --jq '.statuses[] | select(.context == "queue") | .state')
-            if [[ "$state" != success ]]; then
+            receipt=$(gh api "repos/$GITHUB_REPOSITORY/commits/$QUEUED/status" \
+              --jq '.statuses[] | select(.context == "queue") | "\(.state) \(.description)"')
+            if [[ ! "$receipt" =~ ^success\ landed\ at\ [a-f0-9]{40},\ Pages\ deployed$ ]]; then
               echo "rework=$description" >>"$GITHUB_OUTPUT"
               gh api "repos/$GITHUB_REPOSITORY/statuses/$QUEUED" -f context=queue \
                 -f state=failure -f description="${description:0:140}" -f target_url="$RUN_URL"

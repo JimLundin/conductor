@@ -72,6 +72,32 @@ class LandingTests(unittest.TestCase):
         )
         self.assertFalse(self.api_log.exists())
 
+    def test_queue_requires_deployment_confirmed_receipt(self):
+        self.add_command(
+            "gh",
+            '''
+            case "$*" in
+              *'/commits/'*'/status '*)
+                jq -nr --arg description "$RECEIPT"                   '{statuses:[{context:"queue",state:"success",description:$description}]} | '"${*: -1}"
+                ;;
+              *'/statuses/'*) printf '%s\n' "$*" >>"$API_LOG" ;;
+            esac
+            ''',
+        )
+        self.run_step(
+            "queue", "Check for a completed deployment",
+            RECEIPT=f"landed at {LANDED}", RUN_URL=NEW_RUN,
+        )
+        self.assertFalse(self.output.exists())
+        self.assertIn("-f state=pending", self.api_log.read_text())
+        self.api_log.unlink()
+        self.run_step(
+            "queue", "Check for a completed deployment",
+            RECEIPT=f"landed at {LANDED}, Pages deployed", RUN_URL=NEW_RUN,
+        )
+        self.assertEqual(self.output.read_text(), "settled=true\n")
+        self.assertFalse(self.api_log.exists())
+
     def test_repeat_failure_updates_one_rework_task(self):
         self.add_command(
             "gh",

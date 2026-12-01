@@ -43,7 +43,9 @@ jobs:
           latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$queued/status" \
             --jq '.statuses[] | select(.context == "queue") | [.state, .target_url, .description] | @tsv')
           IFS=$'\t' read -r state target description <<<"$latest"
-          [[ "$state" != success ]] || exit 0
+          if [[ "$state" == success && "$description" =~ ^landed\ at\ [a-f0-9]{40},\ Pages\ deployed$ ]]; then
+            exit 0
+          fi
           if [[ -n "$landed" && "$description" == "landed at $landed, awaiting Pages" ]]; then
             description="landed at $landed, Pages $CONCLUSION"
           elif [[ -z "$landed" && ( -z "$latest" || "$target" == "$RUN_URL" ) ]]; then
