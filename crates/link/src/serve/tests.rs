@@ -511,7 +511,7 @@ fn github_home(root: &std::path::Path) -> Result<(), String> {
         root.join("home.toml"),
         format!(
             "{}\n[projects.hyn162]\nname = \"standards\"\ntitle = \"Standards\"\nroot = \"e22b7f7b2976650400965d4147ba771675f96076\"\n[projects.hyn162.backends.tracker]\nadapter = \"github\"\nresource = \"owner/standards\"\nboard = \"PVT_standards\"\n",
-            include_str!("../../../home/src/flow/test-flow.toml"),
+            include_str!("../../../../fixtures/home/test-flow.toml"),
         ),
     )
     .map_err(|error| error.to_string())

@@ -1,6 +1,4 @@
-# A flow for the home crate's tests. It began as the home's
-# docs/agents/flow.toml and is kept apart on purpose: the tests pin its
-# names, and the home changes its own flow without changing these.
+# Flow fixture for Conductor’s Home integration tests.
 # Lists are arrays of tables, so their order is the order shown.
 
 # Issues written before kinds existed read as this kind.
