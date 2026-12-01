@@ -214,7 +214,7 @@ What is built and what comes next. Update it in the commit that changes it.
   and a new session picks a host, then one of its instances. Pairing a
   host again replaces its ticket.
 - **The home and its projects** (home steps 3 and 4, architecture §5.4).
-  The home repository `JimLundin/home` lists each project as a
+  The private repository `JimLundin/catalog` lists each project as a
   `[projects.<id>]` table in `home.toml`, keyed by the project's id
   (name, title, remote, root commit, profiles), which `home repos` and
   the `AGENTS.md` table now read. A name is unique, and the app shows the
@@ -229,7 +229,7 @@ What is built and what comes next. Update it in the commit that changes it.
   `home` core crate holds the decisions. `Session::Start` takes a project or
   a directory; the app has a *Projects* view and a
   project picker in the new-session form. *Try:* start a host with `--home
-  https://github.com/JimLundin/home.git --projects <your projects dir>`,
+  https://github.com/JimLundin/catalog.git --projects <your projects dir>`,
   open *Projects*, clone a project you lack, and start a session in it.
 - **Removing a session** (home step 5, architecture §5.3). A closed
   session's *Remove* (`Session::Remove`) stops its

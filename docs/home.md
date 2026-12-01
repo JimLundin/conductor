@@ -112,8 +112,9 @@ Session  starting ─► idle ⇄ running ─► closed ─► removed (with its
 
 ## 3. The home repository
 
-The home is the owner's home repository, `JimLundin/home`. Every node keeps
-a clone in `<data>/home-repo`.
+The owner's home data lives in the private `JimLundin/catalog` repository.
+Every node keeps a clone in `<data>/home-repo`. The public
+`JimLundin/home` repository contains the Home software.
 
 - **`home.toml`** at the root holds the flow, the default board as a
   top-level `[[status]]` list, and one `[projects.<id>]` table per
@@ -321,7 +322,7 @@ Each step is usable on its own and keeps the gate green.
   sort by creation, and 2 are random, drawn again when the home already
   has the id. A project id is 6 random digits. Any other form is a
   structural problem. The app shows an issue by its title.
-- **The home is `JimLundin/home`.**
+- **The home data lives in `JimLundin/catalog`.**
 - **Conductor is the tracker.** It is the only place issues are written. A
   one-way mirror to GitHub issues may come later, but nothing is read back
   from it.
