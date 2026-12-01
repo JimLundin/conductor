@@ -627,10 +627,10 @@ impl Actor {
         let address = remote_address(&self.data_dir, remote)?;
         self.check_pending_home(&address)?;
         let existing = cloned(&self.clone);
-        if !existing {
-            clone(&self.data_dir, &address, &self.clone).await?;
-        } else {
+        if existing {
             catalog_move::move_origin(&self.clone, &address).await?;
+        } else {
+            clone(&self.data_dir, &address, &self.clone).await?;
         }
         Destination::verified(&self.clone, address)
             .await

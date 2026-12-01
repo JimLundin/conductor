@@ -120,14 +120,13 @@ async fn checking_the_catalog_preserves_local_work_and_rejects_an_unrelated_hist
     clone(&scratch.0, "old", &checkout).await?;
     add_commit(&checkout, "local work").await?;
     let head = commit_of(&checkout, "HEAD").await.ok_or("missing HEAD")?;
-    let destination = Destination::for_checkout(
+    let mut destination = Destination::for_checkout(
         &checkout,
         catalog.to_str().ok_or("invalid path")?.to_owned(),
     )
     .await?;
     assert!(check_history(&checkout, &destination).await.is_err());
     clone(&scratch.0, "old", &scratch.0.join("moved")).await?;
-    let mut destination = destination;
     destination.remote = scratch
         .0
         .join("moved")
