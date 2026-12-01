@@ -4,7 +4,7 @@ The owner chose library-backed local Git operations and GitHub issue storage in 
 
 Use git2 0.21.0 for the first version control adapter and Octocrab 0.54.9 for GitHub. Decision `0v26ayew` settles the provisional gix choice after the source audit found no push execution API in gix 0.91.0. The [local prototype](../experiments/vcs-probe/README.md) verifies scratch snapshots, worktrees, merges, local fetch and push, and recovery between completed landing writes.
 
-The owner clarified during build that the version control interface models project work. Its callers request owned workspaces, snapshots, session integration and publication of an exact revision. Git indexes, object construction, worktrees and ref updates stay inside the implementation. A typed Git command interface is not the domain boundary.
+The owner clarified during build that the version control interface models project work. Its callers request owned workspaces, snapshots, session integration and publication of an exact revision. Git indexes, object construction, worktrees and ref updates stay inside the implementation. A typed interface of Git commands is not the domain boundary.
 
 ## Consequences
 
