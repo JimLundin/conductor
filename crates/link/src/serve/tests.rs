@@ -322,6 +322,7 @@ fn listed_home(
             remote: None,
             root: String::new(),
             profiles: Vec::new(),
+            profile_paths: BTreeMap::new(),
             provides: Vec::new(),
             backends: home::backend::Backends::default(),
         }],

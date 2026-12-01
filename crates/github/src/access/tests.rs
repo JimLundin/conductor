@@ -1,3 +1,4 @@
+use alloc::collections::BTreeMap;
 use alloc::{string::String, vec::Vec};
 use home::ProjectId;
 use home::backend::{Backends, Selection};
@@ -15,6 +16,7 @@ fn tracked(id: u64, adapter: &str, resource: &str) -> Project {
         remote: None,
         root: String::from("."),
         profiles: Vec::new(),
+        profile_paths: BTreeMap::new(),
         provides: Vec::new(),
         backends: Backends {
             tracker: Some(Selection {
