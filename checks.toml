@@ -50,18 +50,16 @@ tier = "commit"
 paths = ["crates/link/**", "web/core/src/schemas/**", "web/scripts/**", "web/package-lock.json", "tools/schemas.sh"]
 packages = ["link"]
 
-# The web app, under the shared TypeScript standard, which keys and records
-# its own checks. Its key holds no tier, so the commit checks and the step's
-# tests are two suites. Both first build web-iroh into web/web-iroh, whose
-# declarations the app type-checks against. The standard keys its checks by
-# web/'s files alone, which misses web-iroh, so both run every check afresh.
+# The web suites key their passes on the web files and the web-iroh crate.
+# When either suite runs, it builds the ignored web/web-iroh declarations.
+# The inner TypeScript checks run afresh because their keys omit those files.
 [[suite]]
 name = "web"
 command = "cd web && npm ci --no-fund --no-audit --silent && npm run build --silent && \"$STANDARDS/typescript/check.sh\" commit --no-cache"
 tools = ["NODE"]
+owns = ["web/**"]
 [[suite.when]]
 tier = "commit"
-paths = ["web/**"]
 packages = ["web-iroh"]
 
 [[suite]]
@@ -71,3 +69,4 @@ tools = ["NODE"]
 [[suite.when]]
 tier = "step"
 paths = ["web/**"]
+packages = ["web-iroh"]
