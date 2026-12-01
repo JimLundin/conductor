@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 set -euo pipefail
 
 probe_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)

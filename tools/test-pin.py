@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Check pin generation without fetching a release: python3 tools/test-pin.py."""
 
 import runpy
